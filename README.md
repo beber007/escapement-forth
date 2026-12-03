@@ -299,7 +299,8 @@ make -C web page           # it in a headless Chrome, in English and in French
 
 Without a UART, `make -C pico SCRIPT=tools/smoke.fs` (or `tools/restart.fs`) builds an
 image that types that file at start and keeps the output in RAM.
-`tools/smoke_board.sh` reads it over SWD on Escapement's test bench.
+`tools/smoke_board.sh` reads it over SWD on Escapement's test bench, on an RP2040 only.
+It runs OpenOCD with `target/rp2040.cfg` and its rescue reset, which do not fit a Pico 2.
 
 The Pico W's radio firmware is in the flash, at 1 MB. The UF2 file includes it. If you load the
 image into SRAM over SWD instead, first write `pico/build-picow/radio.bin` once into the flash,
