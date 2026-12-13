@@ -29,10 +29,17 @@ typedef intptr_t Cell;
    #define FORTH_KEEP
 #endif
 
+/* The sizes of the dictionary; a platform of less memory may give smaller ones. */
 #define FORTH_STACK   16     /* cells of each stack of a context */
-#define FORTH_WORDS   1024   /* words of the dictionary, built in ones included */
-#define FORTH_CODE    16384  /* cells of the code space, colon definitions and data */
-#define FORTH_NAMES   8192   /* bytes of the names of the words defined at the console */
+#ifndef FORTH_WORDS
+   #define FORTH_WORDS 1024  /* words of the dictionary, built in ones included */
+#endif
+#ifndef FORTH_CODE
+   #define FORTH_CODE 16384  /* cells of the code space, colon definitions and data */
+#endif
+#ifndef FORTH_NAMES
+   #define FORTH_NAMES 8192  /* bytes of the names of the words defined at the console */
+#endif
 #define FORTH_LINE    128    /* bytes of a line of input */
 #define FORTH_CATCHES 4      /* CATCHes under way at once in a context */
 
