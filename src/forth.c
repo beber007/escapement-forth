@@ -253,12 +253,19 @@ static Word *NewWord(const char *name, int length, void (*code)(Context *, const
   return w;
 } /* end of NewWord */
 
+/* Lost: The built in words, the platform's and the slots' included, that found no room:
+** told by ForthInit, since a platform may give the dictionary smaller sizes. */
+static unsigned Lost;
+
 int ForthAddWord(const char *name, void (*code)(Context *, const Word *), uint8_t flags)
 {
   int length = 0;
   while (name[length] != 0)
      length += 1;
-  return NewWord(name,length,code,flags) != NULL;
+  if (NewWord(name,length,code,flags) != NULL)
+     return 1;
+  Lost += 1;
+  return 0;
 } /* end of ForthAddWord */
 
 /* ConsoleOnly: Words that parse the console's input or write the dictionary run in its
@@ -1564,9 +1571,15 @@ static const struct { const char *Name; void (*Code)(Context *, const Word *); u
    {"2drop", PTwoDrop, 0}, {"0<>", PZeroNotEqual, 0}, {"/mod", PSlashMod, 0}
 };
 
+/* The words of the inner interpreter, at least, must fit, and the dictionary keep some
+** room past the built in ones. */
+typedef char BuiltInFits[sizeof BuiltIn / sizeof BuiltIn[0] < FORTH_WORDS &&
+                         FORTH_CODE > 0 && FORTH_NAMES > 0 ? 1 : -1];
+
 void ForthInit(void)
 {
   unsigned i;
+  Lost = 0;
   Words = Here = NamesUsed = 0;
   Compiling = ControlDepth = 0;
   Console.Depth = Console.ReturnDepth = Console.Base = Console.SavedDepth = 0;
@@ -1586,6 +1599,11 @@ void ForthInit(void)
   Exit = &Dictionary[7];
   SQuote = &Dictionary[8];
   ForthPlatformWords();
+  if (Lost != 0) {
+     ForthPrintText("dictionary too small, built in words lost: ");
+     ForthPrintNumber((Cell)Lost);
+     ForthPrintText("\n");
+  }
   BuiltWords = Words;
   Load();
 } /* end of ForthInit */
