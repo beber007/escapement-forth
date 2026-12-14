@@ -1,8 +1,7 @@
 \ Several modules on one port, through a Grove I2C Hub: a SHT40 or SHT41 ($44), an ADXL345
 \ ($53), and what display adds, such as oled.fs. Paste i2c.fs first.
-\ One word serves the bus every millisecond, every 10 ms on a Pico: it reads the last
-\ answer, or starts the next exchange. Another one turns the answers into values, every
-\ 100 ms.
+\ One word serves the bus every 10 ms: it reads the last answer, or starts the next
+\ exchange. Another one turns the answers into values, every 100 ms.
 1 i2c-port constant bus   \ the port: 1 for I2C1, 0 for I2C0
 variable bad  variable current  variable tick  variable pending
 variable lost  variable held   \ the display's writes lost; the turns the bus was not free
@@ -78,7 +77,8 @@ variable sample 2 allot  variable sht-seen
   $2D push $208 push  begin bus idle? until
   0 tick !  0 pending !  0 held !  0 sht-count !  0 sht-seen !  0 adxl-count ! ;
 hub-setup
-\ On a Pico, a turn takes up to 218 µs: more than a tenth of 1 ms, its budget (#52).
-' hub 1 10 chip every
+\ Every 10 ms on every chip. At 1 ms its budget is 100 µs: a turn took up to 218 µs
+\ on a Pico (#52), and 89 µs on a Pico 2.
+' hub 10 every
 ' measure 100 every
 slots
