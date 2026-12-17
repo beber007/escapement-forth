@@ -29,6 +29,17 @@ typedef intptr_t Cell;
    #define FORTH_KEEP
 #endif
 
+/* FORTH_KEEP_FAR: The same, for what only compiling and FIND read, the names, the PAD
+** and the control stack; FORTH_KEEP_WORDS for the dictionary's entries, which NEXT reads
+** at each word too, though less than the code. A platform may put either in slower
+** memory than FORTH_KEEP, as the SoC of escapement-core its SDRAM. */
+#ifndef FORTH_KEEP_FAR
+   #define FORTH_KEEP_FAR FORTH_KEEP
+#endif
+#ifndef FORTH_KEEP_WORDS
+   #define FORTH_KEEP_WORDS FORTH_KEEP
+#endif
+
 /* The sizes of the dictionary; a platform of less memory may give smaller ones. */
 #define FORTH_STACK   16     /* cells of each stack of a context */
 #ifndef FORTH_WORDS
