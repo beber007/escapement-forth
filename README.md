@@ -194,6 +194,10 @@ display of I2C1 shows what the two sensors measure. The web page reads and write
 `c@` on one, or a write to its atomic aliases (+$1000, +$2000, +$3000), gives `bad address`
 there. A Pico takes both.
 
+`examples/pwm.fs` and `examples/spi.fs` drive the RP2350's PWM and SPI0, so they run on a
+Pico 2 only, not on a Pico nor on the web page. On a Pico 2 on 2026-12-17, `pwm.fs` dimmed
+the LED on GP25, and `spi.fs`, looped inside SPI0, read back the bytes it sent.
+
 The console can also talk to a real Pico, Pico 2 or Pico W. In Chrome or Edge, click **Connect a Pico**
 and choose its serial port. A USB cable is enough: the board has a serial port on its own USB.
 UART0, on GP0 and GP1, stays the console's while no program has the USB port open. On a
