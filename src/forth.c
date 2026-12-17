@@ -13,11 +13,11 @@
 #include "forth.h"
 #include "forth_platform.h"
 
-static Word Dictionary[FORTH_WORDS] FORTH_KEEP;
+static Word Dictionary[FORTH_WORDS] FORTH_KEEP_WORDS;
 static int Words FORTH_KEEP;
 static Cell Code[FORTH_CODE] FORTH_KEEP;
 static int Here FORTH_KEEP;
-static char Names[FORTH_NAMES] FORTH_KEEP;
+static char Names[FORTH_NAMES] FORTH_KEEP_FAR;
 static int NamesUsed FORTH_KEEP;
 
 /* The console's context, its data stack kept from one line to the next; the state of the
@@ -29,14 +29,14 @@ static Word *Defining FORTH_KEEP;
 static int DefinedWords FORTH_KEEP, DefinedHere FORTH_KEEP, DefinedNames FORTH_KEEP;
 static int BuiltWords FORTH_KEEP;   /* the built in words and the platform's */
 enum { CONTROL_IF = 1, CONTROL_ELSE, CONTROL_BEGIN, CONTROL_WHILE, CONTROL_DO };
-static struct { int Kind, At; } Control[FORTH_STACK] FORTH_KEEP;
+static struct { int Kind, At; } Control[FORTH_STACK] FORTH_KEEP_FAR;
 static int ControlDepth FORTH_KEEP;
 
 static const Word *Lit FORTH_KEEP, *Branch FORTH_KEEP, *ZeroBranch FORTH_KEEP, *Do FORTH_KEEP,
                   *Loop FORTH_KEEP, *PlusLoop FORTH_KEEP, *DotQuote FORTH_KEEP, *Exit FORTH_KEEP,
                   *SQuote FORTH_KEEP;
 /* What S" gives at the console, outside a definition: until the next S" there. */
-static char Pad[FORTH_LINE] FORTH_KEEP;
+static char Pad[FORTH_LINE] FORTH_KEEP_FAR;
 
 static const char *const Errors[] = {
    "", "stack empty", "stack full", "return stack full", "division by zero",
