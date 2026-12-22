@@ -37,16 +37,113 @@ typedef struct {
    uint8_t Error;
 } Figures;
 
-static Slot Slots[SLOTS] FORTH_KEEP;
+static Slot Slots[ENTRIES] FORTH_KEEP;
 
-/* The entries running on the kernel's core, the one holding it last: slots of shorter
-** periods preempt the others, one stack, so they nest. Written by that core alone. */
-static volatile int8_t Running[SLOT_PERIODS] FORTH_KEEP;
-static volatile uint32_t Excluded[SLOT_PERIODS] FORTH_KEEP;   /* us of the slots above */
+/* The entries running on the kernel's core, the one holding it last: those of earlier
+** deadlines, an event's among them, preempt the others, one stack, so they nest. Written
+** by that core alone. */
+static volatile int8_t Running[SLOT_LEVELS] FORTH_KEEP;
+static volatile uint32_t Excluded[SLOT_LEVELS] FORTH_KEEP;   /* us of the slots above */
 static volatile int RunningDepth FORTH_KEEP;
 
 static int Measure(Slot *s, uint32_t sequence, const Word *w, uint8_t state, uint32_t wcet,
                    Context *c);
+
+#ifdef FORTH_EVENTS
+/* A request to run an event's word, at once or at Due. Each core has its own, for no
+** store of one to undo the other's: the console's written by its core alone, the kernel's
+** under ForthMask. Count is odd while the request changes, and the kernel's core keeps
+** the last it served. A request made again before it is served replaces the one before:
+** several signals before a run make one run. */
+enum { BY_CONSOLE = 0, BY_KERNEL, SIDES };
+enum { SIGNALED = 0, TIMED, KINDS };
+
+typedef struct {
+   volatile uint32_t Count;
+   volatile uint32_t Due;       /* us */
+   volatile uint32_t For;       /* the sequence of the entry it was made for */
+} Request;
+
+static Request Requests[SIDES][KINDS][EVENT_ENTRIES] FORTH_KEEP;
+/* Asked: The requests the console finished, for the 1 ms slot to look at them only when
+** there is a new one: it asks each ms. */
+static volatile uint32_t Asked FORTH_KEEP;
+/* Written by the kernel's core alone, under ForthMask. */
+static volatile uint32_t Served[SIDES][KINDS][EVENT_ENTRIES] FORTH_KEEP;
+static volatile uint32_t WantedFor[EVENT_ENTRIES] FORTH_KEEP;   /* a sequence, or NONE */
+static volatile uint32_t RunningFor[EVENT_ENTRIES] FORTH_KEEP;  /* the same, from its start */
+static volatile uint8_t Released[EVENT_ENTRIES] FORTH_KEEP;
+static volatile uint32_t Seen FORTH_KEEP;        /* Asked, at the last Poll */
+static volatile uint8_t Later FORTH_KEEP;        /* whether a request waits for its Due, */
+static volatile uint32_t Soonest FORTH_KEEP;     /* and the first of these Dues */
+#define NONE 1                  /* odd: no sequence */
+
+/* Poll: On the kernel's core, releases the tasks of the events asked for and due. The
+** clock read once: on the web page, so is it to unmask. A request for a word stopped
+** since is dropped. */
+static void Poll(void)
+{
+  uint32_t mask = ForthMask(), now = ForthNow(), count, due, sequence;
+  int side, kind, event;
+  Seen = Asked;
+  Later = 0;
+  ForthBarrier();
+  for (event = 0; event < EVENT_ENTRIES; event += 1) {
+     for (side = 0; side < SIDES; side += 1)
+        for (kind = 0; kind < KINDS; kind += 1) {
+           const Request *q = &Requests[side][kind][event];
+           count = q->Count;
+           if ((count & 1) != 0 || count == Served[side][kind][event])
+              continue;         /* odd: the console adds to Asked once it is done */
+           ForthBarrier();
+           due = q->Due;
+           sequence = q->For;
+           ForthBarrier();
+           if (q->Count != count)
+              continue;
+           if (sequence == Slots[SLOTS + event].Sequence) {
+              if ((int32_t)(now - due) < 0) {
+                 if (!Later || (int32_t)(due - Soonest) < 0)
+                    Soonest = due;
+                 Later = 1;
+                 continue;
+              }
+              WantedFor[event] = sequence;
+           }
+           Served[side][kind][event] = count;
+        }
+     if (WantedFor[event] != NONE && !Released[event]) {
+        Released[event] = 1;
+        ForthRelease(event);
+     }
+  }
+  ForthUnmask(mask);
+} /* end of Poll */
+
+int EventsRun(int event)
+{
+  Context c;
+  Slot *s = &Slots[SLOTS + event];
+  uint32_t mask = ForthMask(), wanted = WantedFor[event], sequence;
+  const Word *w;
+  uint8_t state;
+  int over = 0;
+  RunningFor[event] = wanted;
+  WantedFor[event] = NONE;
+  Released[event] = 0;
+  ForthUnmask(mask);
+  sequence = s->Sequence;
+  ForthBarrier();
+  w = s->Bound;
+  state = s->State;
+  ForthBarrier();
+  if ((sequence & 1) == 0 && sequence == wanted && s->Sequence == sequence &&
+      state == SLOT_EVENT)
+     over = Measure(s,sequence,w,state,0,&c);
+  RunningFor[event] = NONE;
+  return over;
+} /* end of EventsRun */
+#endif
 
 
 int SlotsBound(int period)
@@ -62,6 +159,10 @@ int SlotsRun(int period)
 {
   Context c;
   int pass, i, over = 0;
+  #ifdef FORTH_EVENTS
+     if (period == 0 && (Asked != Seen || (Later && (int32_t)(ForthNow() - Soonest) >= 0)))
+        Poll();
+  #endif
   for (pass = 0; pass < 2; pass += 1)
      for (i = period * SLOT_ENTRIES; i < (period + 1) * SLOT_ENTRIES; i += 1) {
         Slot *s = &Slots[i];
@@ -83,9 +184,10 @@ int SlotsRun(int period)
   return over;
 } /* end of SlotsRun */
 
-/* Measure: Runs the word once within its budget, the worst case admitted or, on trial,
-** a tenth of its period; its time taken on the clock, less what the slots that preempted
-** it took (Excluded): the kernel's entries and the interrupts are in it.
+/* Measure: Runs the word once within its budget, the worst case admitted, a tenth of its
+** period on trial, or EVENT_BUDGET on an event; its time taken on the clock, less what
+** the slots that preempted it took (Excluded): the kernel's entries and the interrupts
+** are in it.
 ** The interrupts held at its start and at its end keep a slot that preempts from being
 ** counted against this one or the one below; in its run, ForthOwnTime reads again. */
 /* Carries: Whether the figures of generation go on into sequence: the promotion's alone,
@@ -94,6 +196,14 @@ static int Carries(const Slot *s, uint32_t generation, uint32_t sequence)
 {
   return generation == s->Carried && sequence == generation + 2;
 } /* end of Carries */
+
+/* RUN_BUDGET: What a run of entry n may take while it is not promoted. */
+#ifdef FORTH_EVENTS
+   #define RUN_BUDGET(n) \
+      ((n) >= SLOTS ? EVENT_BUDGET : SlotPeriod[(n) / SLOT_ENTRIES] / 10)
+#else
+   #define RUN_BUDGET(n) (SlotPeriod[(n) / SLOT_ENTRIES] / 10)
+#endif
 
 /* Write, Written: On the kernel's core, around a change of an entry's figures. */
 static void Write(Slot *s)
@@ -141,7 +251,7 @@ static int Measure(Slot *s, uint32_t sequence, const Word *w, uint8_t state, uin
   ForthUnmask(mask);
   c->Start = start;
   c->Excluded = &Excluded[depth];
-  c->Budget = state == SLOT_PROMOTED ? wcet : SlotPeriod[(s - Slots) / SLOT_ENTRIES] / 10;
+  c->Budget = state == SLOT_PROMOTED ? wcet : RUN_BUDGET(s - Slots);
   error = ForthExecute(c,w);
   mask = ForthMask();
   excluded = Excluded[depth];
@@ -172,6 +282,10 @@ static int Measure(Slot *s, uint32_t sequence, const Word *w, uint8_t state, uin
      s->MaxTime = time;
   s->Error = (uint8_t)error;
   Written(s);
+  #ifdef FORTH_EVENTS
+     if (s >= &Slots[SLOTS])
+        RunningFor[s - &Slots[SLOTS]] = NONE;   /* done: not run again after a restart */
+  #endif
   Running[depth] = -1;
   RunningDepth = depth;
   ForthUnmask(mask);
@@ -183,17 +297,37 @@ void SlotsRestarted(void)
 {
   int i;
   /* A change of figures the restart cut short, ended. */
-  for (i = 0; i < SLOTS; i += 1)
+  for (i = 0; i < ENTRIES; i += 1)
      if (Slots[i].Writing & 1)
         Written(&Slots[i]);
   if (RunningDepth > 0 && Running[RunningDepth - 1] >= 0) {
      Write(&Slots[Running[RunningDepth - 1]]);
      Slots[Running[RunningDepth - 1]].Error = FORTH_STALLED;
      Written(&Slots[Running[RunningDepth - 1]]);
+     #ifdef FORTH_EVENTS
+        if (Running[RunningDepth - 1] >= SLOTS)
+           RunningFor[Running[RunningDepth - 1] - SLOTS] = NONE;
+     #endif
   }
   RunningDepth = 0;
-  for (i = 0; i < SLOT_PERIODS; i += 1)
+  for (i = 0; i < SLOT_LEVELS; i += 1)
      Running[i] = -1;
+  #ifdef FORTH_EVENTS
+     /* The kernel's signals lost, Poll asks again; a run that a slot had preempted is
+     ** asked for again, not that of the word that held the core. A request the restart cut
+     ** short is dropped. */
+     for (i = 0; i < EVENT_ENTRIES; i += 1) {
+        int kind;
+        Released[i] = 0;
+        if (WantedFor[i] == NONE)
+           WantedFor[i] = RunningFor[i];
+        RunningFor[i] = NONE;
+        for (kind = 0; kind < KINDS; kind += 1)
+           if (Requests[BY_KERNEL][kind][i].Count & 1)
+              Served[BY_KERNEL][kind][i] = Requests[BY_KERNEL][kind][i].Count += 1;
+     }
+     Seen = Asked - 1;
+  #endif
 } /* end of SlotsRestarted */
 
 
@@ -222,6 +356,20 @@ static uint32_t Share(uint32_t time, uint32_t period)
   return (uint32_t)(((uint64_t)time * 1000000u + period - 1) / period);
 } /* end of Share */
 
+#ifdef FORTH_EVENTS
+/* The server's share, taken whole as long as one word is bound to an event. */
+#define EVENT_SHARE Share(EVENT_BUDGET + SLOT_COST,EVENT_PERIOD)
+
+static int EventsBound(void)
+{
+  int i;
+  for (i = SLOTS; i < ENTRIES; i += 1)
+     if (Slots[i].State != SLOT_FREE)
+        return 1;
+  return 0;
+} /* end of EventsBound */
+#endif
+
 uint32_t SlotsLoad(void)
 {
   uint32_t load = 0;
@@ -231,6 +379,10 @@ uint32_t SlotsLoad(void)
   for (i = 0; i < SLOTS; i += 1)
      if (Slots[i].State == SLOT_PROMOTED)
         load += Share(Slots[i].Wcet,SlotPeriod[i / SLOT_ENTRIES]);
+  #ifdef FORTH_EVENTS
+     if (EventsBound())
+        load += EVENT_SHARE;
+  #endif
   return load;
 } /* end of SlotsLoad */
 
@@ -268,7 +420,7 @@ static Slot *Entry(Context *c)
      return NULL;
   }
   n = FORTH_POP(c);
-  if (n < 0 || n >= SLOTS) {
+  if (n < 0 || n >= ENTRIES) {
      c->Error = FORTH_ARGUMENT;
      return NULL;
   }
@@ -314,6 +466,97 @@ static void PEvery(Context *c, const Word *w)
   ForthPrintText("slot ");
   ForthPrintNumber(i);
 } /* end of PEvery */
+
+#ifdef FORTH_EVENTS
+/* EVENT ( xt -- ): Binds the word to a free event's entry, which SIGNAL and AFTER run. */
+static void PEvent(Context *c, const Word *w)
+{
+  int i;
+  (void)w;
+  if (!ForthOnConsole(c)) {
+     c->Error = FORTH_ARGUMENT;
+     return;
+  }
+  FORTH_NEED(c,1);
+  if (!ForthIsWord(FORTH_TOP(c))) {
+     c->Error = FORTH_ARGUMENT;
+     return;
+  }
+  for (i = SLOTS; i < ENTRIES && Slots[i].State != SLOT_FREE; i += 1);
+  if (i == ENTRIES) {
+     c->Error = FORTH_PERIOD_FULL;
+     return;
+  }
+  if (!EventsBound() &&
+      (SlotsLoad() + EVENT_SHARE > SLOT_BOUND || Budgets() + EVENT_SHARE > SLOT_ALL)) {
+     c->Error = FORTH_PROCESSOR_FULL;
+     return;
+  }
+  Bind(&Slots[i],(const Word *)FORTH_POP(c),SLOT_EVENT,0);
+  ForthPrintText("slot ");
+  ForthPrintNumber(i);
+} /* end of PEvent */
+
+/* Ask: Asks for a run of the event's entry n, now or in ms. A slot's request goes to the
+** kernel at once, the console's, whose core must not signal it, at the next turn of the
+** 1 ms slot. The kernel then runs the event by its deadline, after the tasks of earlier
+** ones, and not before the deadline of its last run. The server puts these deadlines one
+** after the other, EVENT_PERIOD apart: 20 ms after the signals for the last of four events
+** signaled together. */
+static void Ask(Context *c, Cell n, int kind, uint32_t ms)
+{
+  int console = ForthOnConsole(c), event = (int)n - SLOTS;
+  uint32_t mask = 0;
+  Request *q;
+  if (n < SLOTS || n >= ENTRIES || Slots[n].State != SLOT_EVENT) {
+     c->Error = FORTH_ARGUMENT;
+     return;
+  }
+  q = &Requests[console ? BY_CONSOLE : BY_KERNEL][kind][event];
+  if (!console)
+     mask = ForthMask();
+  q->Count += 1;
+  ForthBarrier();
+  q->Due = ForthNow() + ms * 1000;
+  q->For = Slots[n].Sequence;
+  ForthBarrier();
+  q->Count += 1;
+  if (console) {
+     ForthBarrier();
+     Asked += 1;
+  }
+  else {
+     ForthUnmask(mask);
+     Poll();
+  }
+} /* end of Ask */
+
+/* SIGNAL ( n -- ): Asks for a run of the word of event's entry n, one however often it is
+** signaled before it runs. */
+static void PSignal(Context *c, const Word *w)
+{
+  (void)w;
+  FORTH_NEED(c,1);
+  Ask(c,FORTH_POP(c),SIGNALED,0);
+} /* end of PSignal */
+
+/* AFTER ( n ms -- ): Signals it in ms milliseconds, to the next turn of the 1 ms slot;
+** asked again by the same core before that, the later request replaces the first. The
+** time is ForthNow's: on the page the browser's, which the kernel's clock may be behind. */
+#define AFTER_MOST 1000000      /* ms: within half the clock's 2^32 us */
+static void PAfter(Context *c, const Word *w)
+{
+  Cell ms;
+  (void)w;
+  FORTH_NEED(c,2);
+  ms = FORTH_POP(c);
+  if (ms < 0 || ms > AFTER_MOST) {
+     c->Error = FORTH_ARGUMENT;
+     return;
+  }
+  Ask(c,FORTH_POP(c),TIMED,(uint32_t)ms);
+} /* end of PAfter */
+#endif
 
 /* Read: On the console's core, an entry's figures, read again while the kernel's core
 ** wrote them. */
@@ -399,8 +642,13 @@ static void PStop(Context *c, const Word *w)
 {
   Slot *s;
   (void)w;
-  if ((s = Entry(c)) != NULL)
+  if ((s = Entry(c)) != NULL) {
      Bind(s,NULL,SLOT_FREE,0);
+     #ifdef FORTH_EVENTS
+        ForthBarrier();
+        Asked += 1;             /* for Poll to drop what waits for the word */
+     #endif
+  }
 } /* end of PStop */
 
 void SlotsView(int n, SlotView *v)
@@ -411,7 +659,7 @@ void SlotsView(int n, SlotView *v)
   v->Bound = s->Bound;
   v->State = s->State;
   v->Wcet = s->Wcet;
-  v->Budget = v->State == SLOT_PROMOTED ? v->Wcet : SlotPeriod[n / SLOT_ENTRIES] / 10;
+  v->Budget = v->State == SLOT_PROMOTED ? v->Wcet : RUN_BUDGET(n);
   /* The figures of the word bound before, until the kernel's core first runs this one. */
   Read(s,&f);
   current = f.Generation == s->Sequence || Carries(s,f.Generation,s->Sequence);
@@ -424,22 +672,24 @@ void SlotsView(int n, SlotView *v)
 /* SLOTS ( -- ): Each entry bound, then the load of the processor admitted. */
 static void PSlots(Context *c, const Word *w)
 {
-  static const char *const States[] = {"free", "trial", "promoted"};
+  static const char *const States[] = {"free", "trial", "promoted", "event"};
   int i, j;
   (void)w;
   if (!ForthOnConsole(c)) {
      c->Error = FORTH_ARGUMENT;
      return;
   }
-  for (i = 0; i < SLOTS; i += 1) {
+  for (i = 0; i < ENTRIES; i += 1) {
      SlotView v;
      SlotsView(i,&v);
      if (v.State == SLOT_FREE || v.Bound == NULL)
         continue;
      ForthEmit('\n');
      ForthPrintNumber(i);
-     ForthPrintDigits(SlotPeriod[i / SLOT_ENTRIES]);
-     ForthPrintText("us ");
+     if (i < SLOTS) {
+        ForthPrintDigits(SlotPeriod[i / SLOT_ENTRIES]);
+        ForthPrintText("us ");
+     }
      for (j = 0; j < v.Bound->Length; j += 1)
         ForthEmit(v.Bound->Name[j]);
      ForthEmit(' ');
@@ -474,7 +724,7 @@ void SlotsReport(void)
   int i, j;
   ForthPrintNumber(SlotsLoad());
   ForthPrintNumber(SLOT_BOUND);
-  for (i = 0; i < SLOTS; i += 1) {
+  for (i = 0; i < ENTRIES; i += 1) {
      SlotView v;
      SlotsView(i,&v);
      if (v.State == SLOT_FREE || v.Bound == NULL)
@@ -499,7 +749,7 @@ void SlotsWords(void)
 {
   int i;
   /* Field by field: the board links no memset. */
-  for (i = 0; i < SLOTS; i += 1) {
+  for (i = 0; i < ENTRIES; i += 1) {
      Slots[i].Sequence = Slots[i].Writing = Slots[i].Generation = 0;
      Slots[i].Carried = 1;    /* odd: no sequence */
      Slots[i].Bound = NULL;
@@ -508,8 +758,23 @@ void SlotsWords(void)
      Slots[i].Error = FORTH_OK;
   }
   RunningDepth = 0;
-  for (i = 0; i < SLOT_PERIODS; i += 1)
+  for (i = 0; i < SLOT_LEVELS; i += 1)
      Running[i] = -1;
+  #ifdef FORTH_EVENTS
+     for (i = 0; i < EVENT_ENTRIES; i += 1) {
+        int side, kind;
+        for (side = 0; side < SIDES; side += 1)
+           for (kind = 0; kind < KINDS; kind += 1)
+              Requests[side][kind][i].Count = Served[side][kind][i] = 0;
+        WantedFor[i] = RunningFor[i] = NONE;
+        Released[i] = 0;
+     }
+     Asked = Seen = Soonest = 0;
+     Later = 0;
+     ForthAddWord("event",PEvent,0);
+     ForthAddWord("signal",PSignal,0);
+     ForthAddWord("after",PAfter,0);
+  #endif
   ForthAddWord("every",PEvery,0);
   ForthAddWord("promote",PPromote,0);
   ForthAddWord("stop",PStop,0);

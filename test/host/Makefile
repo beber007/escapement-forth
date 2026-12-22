@@ -17,8 +17,14 @@ $(B)/test_forth: $(SOURCES) ../../src/forth.h ../../src/forth_platform.h ../../s
 	mkdir -p $(B)
 	$(CC) $(CFLAGS) -o $@ $(SOURCES)
 
-run: $(B)/test_forth
+# The same, and the words run on an event (#65).
+$(B)/test_events: $(SOURCES) ../../src/forth.h ../../src/forth_platform.h ../../src/slots.h platform_host.h
+	mkdir -p $(B)
+	$(CC) $(CFLAGS) -DFORTH_EVENTS -o $@ $(SOURCES)
+
+run: $(B)/test_forth $(B)/test_events
 	$(abspath $(B))/test_forth
+	$(abspath $(B))/test_events
 
 clean:
 	rm -rf $(B)

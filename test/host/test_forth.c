@@ -713,6 +713,236 @@ static void Standard(void)
 } /* end of Standard */
 
 
+#ifdef FORTH_EVENTS
+/* Serve: The kernel's event-driven tasks, each run as often as it was signaled. How many
+** ran. */
+static int Serve(void)
+{
+  int event, ran = 0;
+  for (event = 0; event < EVENT_ENTRIES; event += 1)
+     while (Released[event] > 0) {
+        Released[event] -= 1;
+        ran += 1;
+        if (setjmp(Restart) == 0)
+           EventsRun(event);
+        else {
+           /* The kernel started again: its signals are lost. */
+           SlotsRestarted();
+           memset(Released,0,sizeof Released);
+        }
+     }
+  return ran;
+} /* end of Serve */
+
+/* Served: Serve must have run that many tasks. */
+static void Served(const char *name, int expected)
+{
+  int ran = Serve();
+  Cases += 1;
+  if (ran != expected) {
+     Failures += 1;
+     printf("FAIL %s: %d tasks of events run, not %d\n",name,ran,expected);
+  }
+} /* end of Served */
+
+static void Fresh(void)
+{
+  ForthInit();
+  memset(Released,0,sizeof Released);
+  OutputLength = 0;
+  Output[0] = 0;
+} /* end of Fresh */
+
+/* TenAndServe, One: What core 0 may run between two stores of core 1, or preempt an
+** event's task with. */
+static void TenAndServe(void)
+{
+  Run(1,1);
+  Serve();
+} /* end of TenAndServe */
+
+static void One(void)
+{
+  SlotsRun(0);
+} /* end of One */
+
+/* Events: Words run on an event (#65): the tasks of the kernel are Serve's. */
+static void Events(void)
+{
+  int i;
+  CASE("event a number"," event bad argument\n","5 event");
+  CASE("event nothing"," event stack empty\n","event");
+  CASE("signal an entry free"," signal bad argument\n","16 signal");
+  CASE("signal a period's entry"," ok\nslot 0  ok\n signal bad argument\n",": w ;",
+       "' w 1 every","0 signal");
+  CASE("signal past the entries"," signal bad argument\n","20 signal");
+  CASE("after a time negative"," ok\nslot 16  ok\n after bad argument\n",": w ;",
+       "' w event","16 -1 after");
+  CASE("after a time too long"," ok\nslot 16  ok\n after bad argument\n",": w ;",
+       "' w event","16 1000001 after");
+  CASE("events full"," ok\nslot 16 slot 17 slot 18 slot 19  event period full\n",": w ;",
+       "' w event ' w event ' w event ' w event ' w event");
+  CASE("an event is not promoted"," ok\nslot 16  ok\nnot on trial  ok\n",": w ;",
+       "' w event","16 promote");
+  /* The server's share counted once, and given back with the last event. */
+  CASE("events' share"," ok\nslot 16 slot 17  ok\n\n16 w event runs 0 max 0 "
+       "\n17 w event runs 0 max 0 \nload 11.1%  ok\n\nload 0.9%  ok\n",": w ;",
+       "' w event ' w event","slots","16 stop 17 stop slots");
+  CASE("an event, the processor full",
+       " ok\nslot 0 slot 1 slot 2 slot 3 slot 4 slot 5 slot 6 slot 7 slot 8  ok"
+       "\n event processor full\n",": w ;",
+       "' w 1 every ' w 1 every ' w 1 every ' w 1 every ' w 10 every ' w 10 every "
+       "' w 10 every ' w 10 every ' w 100 every","' w event");
+
+  /* From the console: at the next turn of the 1 ms slot, once for two signals. */
+  Fresh();
+  Type("variable n : w 1 n +! ; ' w event");
+  Type("16 signal 16 signal");
+  Served("a signal of the console waits for the 1 ms slot",0);
+  Run(0,1);
+  Served("a signal of the console",1);
+  Run(0,2);
+  Served("a signal served once",0);
+  Type("n @ .");
+  Expect("two signals, one run","slot 16  ok\n ok\n1  ok\n");
+
+  /* From a slot: at once; signaled again before it runs, one run. */
+  Fresh();
+  Type("variable n : w 1 n +! ; ' w event : s 16 signal 16 signal ; ' s 10 every");
+  Run(1,1);
+  Served("a slot signals at once",1);
+  /* By itself, in its own run: another run, not lost. */
+  Type("4 stop : again n @ 3 < if 16 signal then 1 n +! ; 16 stop ' again event 16 signal");
+  Run(0,1);
+  Served("an event signals itself",3);
+  Type("n @ .");
+  Expect("the runs counted","slot 16 slot 4  ok\nslot 16  ok\n4  ok\n");
+
+  /* AFTER: not before its time, across the clock's wrap; the later request holds. */
+  Fresh();
+  Clock = 0xFFFFFFFFu - 4000;
+  Type("variable n : w 1 n +! ; ' w event 16 10 after");
+  Run(0,1);
+  Served("after, the clock not wrapped yet",0);
+  Clock += 9998;
+  Run(0,1);
+  Served("after, 1 us before its time",0);
+  Run(0,1);
+  Served("after, at its time",1);
+  Type("16 5 after 16 20 after");
+  Clock += 6000;
+  Run(0,1);
+  Served("the first request replaced",0);
+  Clock += 14000;
+  Run(0,1);
+  Served("the later request",1);
+
+  /* Stopped, then bound anew: a request made for the word before is dropped. */
+  Type("16 10 after 16 signal 16 stop ' w event");
+  Clock += 10000;
+  Run(0,1);
+  Served("a request for the word before",0);
+  Type("16 signal");
+  Run(0,1);
+  Type("16 stop : other 100 n +! ; ' other event");
+  Serve();
+  Type("n @ .");
+  Expect("the new word not run for the old one's signal",
+         "slot 16  ok\n ok\nslot 16  ok\n ok\nslot 16  ok\n2  ok\n");
+
+  /* Its budget, whatever the word; its own error stops it. */
+  Fresh();
+  Type(": long begin 1 spend again ; ' long event : bad drop ; ' bad event");
+  Type("16 signal 17 signal");
+  Run(0,1);
+  Served("over its budget, and an error",2);
+  Type("17 signal");
+  Run(0,1);
+  Serve();
+  Type("slots");
+  Expect("events' figures","slot 16 slot 17  ok\n ok\n ok\n\n16 long event runs 1 max 501 over 1 "
+         "\n17 bad event runs 1 max 0 failed: stack empty\nload 11.1%  ok\n");
+
+  /* A restart of the kernel loses its signals: an event asked for still runs. */
+  Fresh();
+  Type("variable n : w 1 n +! ; ' stall event ' w event 16 signal 17 signal");
+  Run(0,1);
+  Served("a word stalled, the kernel restarted",1);
+  Run(0,1);
+  Served("the event asked for before the restart",1);
+  Type("n @ .");
+  Expect("run once","slot 16 slot 17  ok\n1  ok\n");
+
+  /* Those a stalled word had preempted run again, the task started, its word or not. */
+  Fresh();
+  Type("variable n : w 1 n +! 1 preempt 20 0 do loop ; ' w event 16 signal");
+  Run(0,1);
+  Type(": s stall ; ' s 1 every");
+  Served("an event preempted by a word that stalls",1);
+  Run(0,1);
+  Served("that event again",1);
+  Run(0,1);
+  Served("that event, not a third time",0);
+  Type("n @ . 0 stop : w 1 n +! ; 16 stop ' w event 16 signal");
+  Run(0,1);
+  Type("' s 1 every");
+  AtBarrier = One;
+  BarrierIn = 1;
+  Served("an event preempted before its word",1);
+  Run(0,1);
+  Served("that event run",1);
+  Type("n @ .");
+  Expect("run again after a stall","slot 16  ok\nslot 0  ok\n2 slot 16  ok\nslot 0  ok\n3  ok\n");
+
+  /* Preempted once its word has ended, by one that stalls: not run again. */
+  Fresh();
+  Type("variable n : w 1 n +! 1 preempt ; ' w event : s stall ; 16 signal");
+  Run(0,1);
+  Type("' s 1 every");
+  Served("an event whose word had ended",1);
+  Run(0,1);
+  Served("that event, not again",0);
+  Type("n @ . slots");
+  Expect("run once, the slot stalled","slot 16  ok\nslot 0  ok\n1 \n0 1000us s trial runs 0 max 0 "
+         "failed: stalled\n16 w event runs 1 max 0 \nload 11.1% with trials 21.1%  ok\n");
+
+  /* Signaled as core 1 stops it: the entry changing, its word is not run. */
+  Fresh();
+  Type("variable n : w 1 n +! ; ' w event : s 16 signal ; ' s 10 every");
+  AtBarrier = TenAndServe;
+  BarrierIn = 1;
+  Type("16 stop");
+  Run(0,1);
+  Served("signaled as it was stopped",0);
+  Type("n @ .");
+  Expect("not run as it changed","slot 16 slot 4  ok\n ok\n0  ok\n");
+
+  /* What a turn of the 1 ms slot costs in readings of the clock, which the page pays. */
+  Fresh();
+  Type(": w ; ' w event ' w event 16 100 after 17 200 after");
+  Run(0,1);
+  Readings = 0;
+  Run(0,1);
+  Cases += 1;
+  if (Readings > 1) {
+     Failures += 1;
+     printf("FAIL after waiting: %d readings of the clock a turn\n",Readings);
+  }
+  Type("16 stop 17 stop");
+  Run(0,1);
+  Readings = 0;
+  Run(0,1);
+  Cases += 1;
+  if (Readings != 0) {
+     Failures += 1;
+     printf("FAIL after stopped: %d readings of the clock a turn\n",Readings);
+  }
+  for (i = 0; i < EVENT_ENTRIES; i += 1)
+     Released[i] = 0;
+} /* end of Events */
+#endif
+
+
 int main(void)
 {
   Interpreter();
@@ -722,6 +952,9 @@ int main(void)
   Addresses();
   Standard();
   Stores();
+  #ifdef FORTH_EVENTS
+     Events();
+  #endif
   printf("%d cases, %d failed\n",Cases,Failures);
   return Failures != 0;
 } /* end of main */

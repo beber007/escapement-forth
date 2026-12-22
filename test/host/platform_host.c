@@ -36,9 +36,12 @@ static void Preempted(void)
      SlotsRun(0);
 } /* end of Preempted */
 
+int Readings;
+
 uint32_t ForthNow(void)
 {
   uint32_t now;
+  Readings += 1;
   if (Preempt < 0 && ++Preempt == 0)
      Preempted();
   now = Clock;
@@ -61,6 +64,18 @@ int ForthBreak(void)
   Break = 0;
   return asked;
 } /* end of ForthBreak */
+
+#ifdef FORTH_EVENTS
+int Released[EVENT_ENTRIES];
+
+void ForthRelease(int event)
+{
+  if (!Masked)
+     OutputLength += snprintf(Output + OutputLength,sizeof Output - (size_t)OutputLength,
+                              "released unmasked ");
+  Released[event] += 1;
+} /* end of ForthRelease */
+#endif
 
 uint32_t ForthMask(void)
 {
@@ -114,8 +129,13 @@ int ForthStore(const void *const part[], const size_t size[], int parts)
   return 1;
 } /* end of ForthStore */
 
+int BarrierIn;
+void (*AtBarrier)(void);
+
 void ForthBarrier(void)
 {
+  if (BarrierIn > 0 && --BarrierIn == 0)
+     AtBarrier();
   __atomic_thread_fence(__ATOMIC_SEQ_CST);
 } /* end of ForthBarrier */
 

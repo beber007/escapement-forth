@@ -10,13 +10,15 @@
 ** or not, and holds a few entries.
 ** A word bound with EVERY is on trial: it runs, its time is measured, and nothing is
 ** promised. PROMOTE admits it, with a worst case drawn from what was measured, if the
-** promoted words and the pool itself then fit under SLOT_BOUND of the processor. Each
-** run has a budget, its worst case or, on trial, a tenth of its period, which the Forth
-** checks at NEXT: past it the run is cut and counted, and the word runs again at its
-** next release. EVERY and PROMOTE refuse what would take the budgets of all the words and
-** the pool past SLOT_ALL, for a word on trial not to delay a promoted one past its
-** deadline. The kernel, as built here, enforces none: what the check does not reach, a
-** word of C, delays the tasks of later deadlines all the same.
+** promoted words, the pool itself and, once a word is bound to an event, the share of the
+** events (EVENT_SHARE) then fit under SLOT_BOUND of the processor. Each run has a budget,
+** its worst case, a tenth of its period on trial or EVENT_BUDGET on an event, which the
+** Forth checks at NEXT: past it the run is cut and counted, and the word runs again at
+** its next release or signal. EVERY, PROMOTE and EVENT refuse what would take the budgets
+** of all the words, the pool and the events past SLOT_ALL, for a word on trial not to
+** delay a promoted one past its deadline. The kernel, as built here, enforces none: what
+** the check does not reach, a word of C, delays the tasks of later deadlines all the
+** same.
 **
 ** The console's core alone binds, promotes and stops, through a sequence counter; the
 ** kernel's core alone writes what it measures. A word that fails, its stack empty or
@@ -35,37 +37,69 @@
 /* All the budgets and the pool. Not all of the processor: a run passes its budget by up to
 ** 13 % (slow words on a Pico W, 2026-10-31), 5 % with four trials of 1 ms. */
 #define SLOT_ALL         950000
-#define SLOT_COST        8                         /* us a release of an empty slot takes */
+/* us a release of an empty slot takes: 6.6 to 7.3 measured on the Pico before the events,
+** which add a test of three words to the 1 ms slot's, and more while one is asked for,
+** not measured yet. */
+#define SLOT_COST        8
 #define SLOT_MIN_RUNS    10                        /* runs measured before a promotion */
+
+/* With FORTH_EVENTS, words run on an event (#65). Each entry past SLOTS is an event-driven
+** task of the kernel, its workload EVENT_PERIOD: the kernel's total bandwidth server
+** reserves EVENT_BUDGET in each EVENT_PERIOD for all of them together, by the deadline it
+** gives each run. That is a share, not a ceiling: on a processor with nothing earlier to
+** do, four events signaled together run one after the other, 2 ms. One task an
+** entry, for the kernel starts none again before its last deadline: one task for all would
+** have an event wait on another's. The server's deadlines only grow, so no event preempts
+** another: one level more of nesting, not one an entry. */
+#ifdef FORTH_EVENTS
+   #define EVENT_ENTRIES 4
+#else
+   #define EVENT_ENTRIES 0
+#endif
+#define EVENT_PERIOD     5000                      /* us */
+#define EVENT_BUDGET     500                       /* us a run may take */
+#define ENTRIES          (SLOTS + EVENT_ENTRIES)
+/* The runs that may preempt one another at once: one a period, and an event's. */
+#define SLOT_LEVELS      (SLOT_PERIODS + (EVENT_ENTRIES > 0))
 
 /* The periods of the pool in microseconds, the shortest first. */
 extern const uint32_t SlotPeriod[SLOT_PERIODS];
 
-enum { SLOT_FREE = 0, SLOT_TRIAL, SLOT_PROMOTED };
+enum { SLOT_FREE = 0, SLOT_TRIAL, SLOT_PROMOTED, SLOT_EVENT };
 
 /* SlotsRun: Runs the words bound to the entries of a period, the promoted ones first.
 ** Called by that period's task, at each of its instances. Whether a run went past its
 ** budget. */
 int SlotsRun(int period);
 
+#ifdef FORTH_EVENTS
+/* EventsRun: Runs the word of an event's entry, 0 to EVENT_ENTRIES - 1, if it was asked
+** for. Called by that entry's task, once for each ForthRelease. Whether it went past its
+** budget. */
+int EventsRun(int event);
+#endif
+
 /* SlotsBound: Whether an entry of a period has a word. */
 int SlotsBound(int period);
 
 /* SlotsRestarted: Called by the kernel's core when it starts again, the kernel restarted
 ** with the pool kept: the word that held the core is stopped, its error FORTH_STALLED;
-** those it had preempted run again at their next release. */
+** those it had preempted run again, a period's at its next release, an event's with no
+** other signal. */
 void SlotsRestarted(void);
 
-/* SlotsWords: Adds EVERY, PROMOTE, STOP and SLOTS to the dictionary, the pool empty.
-** Called by ForthPlatformWords, before the kernel runs the slots. */
+/* SlotsWords: Adds EVERY, PROMOTE, STOP and SLOTS to the dictionary, and with FORTH_EVENTS
+** EVENT, SIGNAL and AFTER, the pool empty. Called by ForthPlatformWords, before the kernel
+** runs the slots. */
 void SlotsWords(void);
 
-/* SlotsLoad: What the promoted words and the pool take, in parts per million. */
+/* SlotsLoad: What the promoted words, the share of the events once a word is bound to one,
+** and the pool take, in parts per million. */
 uint32_t SlotsLoad(void);
 
 /* SlotView: An entry as SLOTS shows it: its word, its state and the figures of that
 ** word, 0 until the kernel's core first runs it; Budget is what a run may take, the
-** worst case admitted or, on trial, a tenth of the period. */
+** worst case admitted, on trial a tenth of the period, or an event's EVENT_BUDGET. */
 typedef struct {
    const Word *Bound;
    uint8_t State, Error;
