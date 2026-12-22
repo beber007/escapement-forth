@@ -17,9 +17,10 @@ void Console(void);
 
 /* TraceOn, TraceNote: What core 0 tells of a task's instance for the page to draw, while
 ** the page asked. On core 0 alone. A restart is told as events lost: what was running will
-** not end. */
+** not end. An event's instance is of kind TRACE_EVENT, its start or its end where the
+** others have their period. */
 extern volatile uint32_t TraceOn;
-enum { TRACE_START = 0, TRACE_END, TRACE_END_OVER, TRACE_LOST = 6 };
+enum { TRACE_START = 0, TRACE_END, TRACE_END_OVER, TRACE_LOST = 6, TRACE_EVENT };
 void TraceNote(uint32_t kind, uint32_t period);
 
 #endif /* CONSOLE_H */

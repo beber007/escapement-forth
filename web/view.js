@@ -234,11 +234,14 @@ function boardFrame(text) {
     return { pins: Number(head[1]) >>> 0 };
   if (head[0] !== "s")
     return null;
-  const slots = new Array(16).fill(null).map(() => ({ state: 0, error: "", name: "", runs: 0, max: 0, over: 0, wcet: 0, budget: 0 }));
+  // The events' four too, once a word is bound to one: a board of before has none.
+  const free = () => ({ state: 0, error: "", name: "", runs: 0, max: 0, over: 0, wcet: 0, budget: 0 });
+  const evented = lines.slice(1).some((l) => { const n = parseInt(l, 10); return n >= 16 && n < 20; });
+  const slots = Array.from({ length: evented ? 20 : 16 }, free);
   for (const line of lines.slice(1)) {
     const f = line.split(" ");
     const n = (k) => Number(f[k]) >>> 0;
-    if (n(0) < 16)
+    if (n(0) < slots.length)
       slots[n(0)] = { state: n(1), runs: n(2), max: n(3), over: n(4), wcet: n(5), budget: n(6),
                       name: f[7], error: f.slice(8).join(" ") };
   }
@@ -321,7 +324,9 @@ function boardTrace() {
     add(event) {
       const raw = event & 0x7FFFF, kind = (event >>> 21) & 7, period = (event >>> 19) & 3;
       last = last === null ? raw : (last + ((raw - last + 0x40000) & 0x7FFFF) - 0x40000) & 0x3FFFFFFF;
-      if (KINDS[kind] !== undefined)
+      if (kind === 7)   // an event's instance: what it tells where the others have their period
+        trace.push(last, (period === 0 ? 1 : 2) | 4 << 8 | (period === 2 ? 1 : 0) << 16);
+      else if (KINDS[kind] !== undefined)
         trace.push(last, KINDS[kind] | (kind === 4 || kind === 5 || kind === 6 ? 0 : period) << 8 | (kind === 2 ? 1 : 0) << 16);
     },
     flush() {

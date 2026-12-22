@@ -44,8 +44,8 @@ This is a prototype: step 3 of [Escapement's issue #40](https://github.com/beber
 
 | | |
 |---|---|
-| Pico image | 30,976 bytes of code and constants (Forth, slots, console, kernel), and 103,880 bytes of RAM reserved at build time, 94,208 of them for the dictionary. GCC 16.2, 2026-11-10 |
-| Slots' own cost | 8 µs charged to each release, against 6.6 to 7.3 µs measured on the Pico ([issue #40](https://github.com/beber007/escapement/issues/40), step 1) |
+| Pico image | 33,416 bytes of code and constants (Forth, slots, console, kernel), and 104,656 bytes of RAM reserved at build time, 94,208 of them for the dictionary. GCC 16.2, 2026-12-24 |
+| Slots' own cost | 8 µs charged to each release, against 6.6 to 7.3 µs measured on the Pico ([issue #40](https://github.com/beber007/escapement/issues/40), step 1), before the words run on an event: what these add to the 1 ms task is not measured yet |
 | Budget check | About 13 % at most, on an empty `do loop`: 1,000 turns took 466 µs at the console and 529 µs in a slot (Pico W, 2026-10-24; the two cores' work was not quite the same) |
 | Restart of core 0 | 3 to 4 ms for core 1 to notice that core 0 is stuck and restart it, keeping the dictionary, the slots and the console; 5 ms more if interrupts are masked or the core faulted |
 
@@ -72,7 +72,7 @@ flowchart LR
 ```
 
 - **Core 0** runs Escapement's hard kernel (EDF) and the slots (`src/slots.c`). There is
-  one task per period, 1, 10, 100 and 1000 ms, and each task has four slots.
+  one task per period, 1, 10, 100 and 1000 ms, and each task has four slots. Four more slots run on an event ([below](#on-an-event)).
 - **Core 1** runs the console: a small indirect-threaded Forth (`src/forth.c`) on the Pico's
   USB while a program has that port open. Otherwise, on a Pico W, it is on Bluetooth while a
   web page is connected. Otherwise it is on UART0 (GP0 TX, GP1 RX, 115200 8N1). It has no kernel. An interrupt every millisecond watches core 0 and reads the ports. Ctrl-C stops the running word, or clears the line.
@@ -92,48 +92,69 @@ slots                \ for each slot: runs, longest run
 
 A new word is on trial. It runs and its time is measured, but nothing is guaranteed.
 
-`promote` guarantees it, once the word has run ten times and never over budget. Its worst case becomes the longest run measured, plus a quarter,
-plus 1 µs. The promotion is refused if all promoted words, plus the slots' own cost,
-would take more than 70 % of the processor. That cost is 8 µs per release (6.6 to 7.3 µs
-measured on the Pico, issue #40 step 1).
+`promote` guarantees it, once the word has run ten times and never over budget. Its worst
+case becomes the longest run measured, plus a quarter, plus 1 µs. The promotion is refused
+if all promoted words, plus the slots' own cost, would take more than 70 % of the
+processor. That cost is 8 µs per release (6.6 to 7.3 µs measured on the Pico, issue #40
+step 1, before the events). Once a word is bound to an [event](#on-an-event), the events'
+share, 10.2 %, counts in it too.
 
 Words on trial count too. Each one takes its budget, a tenth of its period. All the
 budgets, plus the slots' own cost, must fit in 95 % of the processor. Past that, `every`
 says `processor full` and `promote` says `refused, with trials`. `slots` shows this total.
 
-So nine words on trial at most, whatever their periods. A word on trial that failed keeps
-its share until you `stop` it.
+So nine words on trial at most, whatever their periods, or eight once a word is bound to
+an event. A word on trial that failed keeps its share until you `stop` it.
 
 Without this rule, words on trial made promoted words miss their deadlines. We measured
 this on a Pico W.
 
 ### On an event
 
-On the web page only for now, a word can also run on an event instead of a period:
+A word can also run on an event instead of a period:
 
 ```forth
 : press  1 20 lshift toggle ;
+1 20 lshift output   \ GP20, for press to change
 ' press event        \ slot 16, run only when asked for
-16 signal            \ runs it now, from the console or from another word
+16 signal            \ asks for a run now, from the console or from another word
 16 200 after         \ runs it in 200 ms
 16 stop
 ```
 
 - There are four such slots, 16 to 19. Each one is an event-driven task of the kernel.
 - A run may take 500 µs. Past that it is cut, as a run of any other slot is.
-- Together the events get 500 µs in each 5 ms, however many signals come: the kernel puts
-  off the rest (its total bandwidth server). So they never take time promised to a
-  promoted word. The first word bound to an event reserves that share, and `event` says
-  `processor full` if it does not fit.
-- Several signals before the word runs make one run.
-- From the console, a signal waits for the next release of the 1 ms task. From a slot it
-  is taken at once.
+- The first word bound to an event reserves a share for all four, 10.2 % of the processor:
+  500 µs in each 5 ms, and the slots' own cost. It is given back once the four are free.
+  `event` says `processor full` if it does not fit in the 70 % of the promoted words, or
+  in the 95 % of all the budgets.
+- The kernel gives each run a deadline that keeps the events within that share (its total
+  bandwidth server), so a burst of signals does not make a promoted word late. It is not a
+  ceiling: if nothing more urgent waits, four events signaled together run one after the
+  other, 2 ms in all. As for the other slots, a word that does not reach the budget check
+  is not cut ([Limits](#limits)).
+- An event is never on trial: its share is reserved from the start, and `promote` answers
+  `not on trial`.
+- Several signals before the word runs make one run. A second `after` replaces the first,
+  if both come from the console, or both from slots.
+- A run cut at its budget is not run again by itself: the word waits for the next signal.
+- Once the slot is stopped, `signal` and `after` on it fail with `bad argument`. A word of
+  another slot that calls them then stops on that error, even promoted.
+- From the console, a signal waits for the next release of the 1 ms task. From a slot the
+  kernel has it at once. The word then runs when its deadline comes first, and not before
+  the deadline of its last run.
+
+The events have run on the web page and in the tests only, not on a board yet. Two parts of
+[issue #65](https://github.com/beber007/escapement-forth/issues/65) are missing: a word run
+by the I2C or by an edge of a pin, and the events on
+[escapement-core](https://github.com/beber007/escapement-core)'s SoC.
 
 ### The budget
 
-Each run has a budget: a tenth of the period on trial, the worst case once promoted. The
-Forth checks it every 16 words, in `NEXT`. A run over budget is cut there. The run is
-counted as over (shown by `slots`), and the word runs again at its next release.
+Each run has a budget: a tenth of the period on trial, the worst case once promoted,
+500 µs on an event. The Forth checks it every 16 words, in `NEXT`. A run over budget is cut
+there. The run is counted as over (shown by `slots`), and the word runs again at its next
+release, or on an event at its next signal.
 
 - A word on trial that went over cannot be promoted.
 - Once promoted, its figures carry on from the trial. A run that ends while it is being
@@ -149,7 +170,8 @@ counted as over (shown by `slots`), and the word runs again at its next release.
 `division by zero` is caught as -10. A budget, a break and a stall are not caught: they
 stop the word.
 
-`every` on a period whose four slots are taken says `period full`. `catch` gives -257, a
+`every` on a period whose four slots are taken says `period full`, and so does `event` when
+its four are. `catch` gives -257, a
 code of our own, so it is not confused with a full dictionary (-8). `processor full` gives -258.
 
 A slot stopped by `throw` shows `failed: thrown`, without the number.
@@ -282,8 +304,8 @@ bytes, nothing is sent.
     restart then becomes a hard one.
   - The System Control Space only accepts whole cells.
   - Running a cell of a definition that is not a word (written with `!`, or compiled by an
-    immediate word with `,`) faults the core. `execute`, `is` and `every` check their
-    argument against the dictionary first.
+    immediate word with `,`) faults the core. `execute`, `is`, `every` and `event` check
+    their argument against the dictionary first.
 - **When core 0 is stuck.** A word in C that never returns, or a fault, holds core 0: the
   budget cannot reach it. Core 1 notices that the 1 ms task has stopped. After 3 to 4 ms
   it restarts core 0 (`pico/restart.c`, step 2 of the issue): first softly, through an
@@ -294,7 +316,8 @@ bytes, nothing is sent.
   - The word that was running on top is stopped (`failed: stalled`). This may not be
     the culprit: if a 1 ms slot held the core just as its word ended, or between two
     words of its task, another word is stopped, or none.
-  - A word that was interrupted midway keeps what it already did.
+  - A word that was interrupted midway keeps what it already did. One run on an event then
+    starts again from its beginning, without another signal.
 - **A looping word at the console** holds the console until Ctrl-C (`interrupted`). Core 0
   is still watched. What the slots print waits in the ring buffer, and what does not fit
   is dropped. `fault` at the console crashes core 1. Its HardFault loop runs above the

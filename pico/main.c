@@ -2,8 +2,8 @@
 ** Escapement Forth - a Forth console beside the Escapement real-time OS.
 ** Distributed under the terms of LICENSE at the root of this repository.
 */
-/* File main.c: Core 0 runs the kernel and the tasks of the pool of slots, one a period;
-** core 1 the console (console.c), started before the kernel.
+/* File main.c: Core 0 runs the kernel and the tasks of the pool of slots, one a period
+** and one for each event's entry; core 1 the console (console.c), started before the kernel.
 **
 ** A word that runs past its next release would stop the kernel, its default on an
 ** overrun: the hook lets it go on instead, and counts it, the release it met skipped.
@@ -50,6 +50,25 @@ static void SlotTask(void *argument)
   OSEndTask();
 } /* end of SlotTask */
 
+/* EventTask: That of an event's entry, one instance a release. */
+static void *EventQueue[EVENT_ENTRIES];
+
+void ForthRelease(int event)
+{
+  OSScheduleSuspendedTask(EventQueue[event]);
+} /* end of ForthRelease */
+
+static void EventTask(void *argument)
+{
+  int traced = TraceOn, over;
+  if (traced)
+     TraceNote(TRACE_EVENT,TRACE_START);
+  over = EventsRun((int)(intptr_t)argument);
+  if (traced)
+     TraceNote(TRACE_EVENT,over ? TRACE_END_OVER : TRACE_END);
+  OSSuspendSynchronousTask();
+} /* end of EventTask */
+
 static UINT8 Overrun(void *argument)
 {
   (void)argument;
@@ -95,6 +114,10 @@ int main(void)
   for (i = 0; i < SLOT_PERIODS; i += 1)
      if (!OSCreateTask(SlotTask,0,(INT32)SlotPeriod[i],(INT32)SlotPeriod[i],
                        (void *)(intptr_t)i))
+        while (TRUE);
+  for (i = 0; i < EVENT_ENTRIES; i += 1)
+     if ((EventQueue[i] = OSCreateEventDescriptor()) == NULL ||
+         !OSCreateSynchronousTask(EventTask,EVENT_PERIOD,EventQueue[i],(void *)(intptr_t)i))
         while (TRUE);
   OSSetOverrunHook(Overrun);
   /* Out of reset before core 1 sets its alarm: the kernel releases the timer only later, in
