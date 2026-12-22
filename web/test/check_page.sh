@@ -186,7 +186,7 @@ perl -0pi -e 's{<head>}{<head>
         // nothing drawn over the column of the rows.
         view.pause();
         const left = view.frozen - view.window;
-        const fake = { row: 4, start: left - 3000, end: null, over: false, runs: [[left - 3000, left - 2000], [left + 1000, null]] };
+        const fake = { row: 5, start: left - 3000, end: null, over: false, runs: [[left - 3000, left - 2000], [left + 1000, null]] };
         view.instances.push(fake);
         const rect = context.fillRect, over = [];
         context.fillRect = function (x, y, w, h) {

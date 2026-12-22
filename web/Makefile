@@ -15,7 +15,7 @@
 # A clang with the wasm32 target and wasm-ld (Homebrew's llvm and lld), no C library.
 CLANG ?= $(firstword $(wildcard /opt/homebrew/opt/llvm/bin/clang) clang)
 CFLAGS = --target=wasm32 -std=c99 -Wall -Wextra -Werror -O2 -fwrapv -nostdlib \
-         -ffreestanding -fno-builtin -DFORTH_REGISTERS -I../src -Ikernel -I$(E)
+         -ffreestanding -fno-builtin -DFORTH_REGISTERS -DFORTH_EVENTS -I../src -Ikernel -I$(E)
 LDFLAGS = -Wl,--no-entry -Wl,--allow-undefined-file=imports.txt
 B = $(or $(BUILD),build)
 E = ../escapement/Escapement
