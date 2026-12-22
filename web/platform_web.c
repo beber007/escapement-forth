@@ -6,9 +6,10 @@
 ** Web Worker of the browser (web/worker.js), with no C library.
 **
 ** The kernel is the board's, the hard kernel under EDF, with the tasks of pico/main.c,
-** one a period, over the port of kernel/kernel_web.c. The console is its idle task: the
-** slots preempt it, and one another, where the Forth reads the time (ForthNow), the
-** interrupts unmasked. On the board the console has a core of its own.
+** one a period, and one more for each entry of the events (FORTH_EVENTS), over the port of
+** kernel/kernel_web.c. The console is its idle task: the slots preempt it, and one
+** another, where the Forth reads the time (ForthNow), the interrupts unmasked. On the
+** board the console has a core of its own.
 */
 
 #include "Escapement.h"
@@ -39,10 +40,10 @@ static char Ring[RING];
 static uint32_t RingHead, RingTail, Dropped;
 static int InSlot;
 
-/* The trace the page draws: each instance of a slots' task and each line of the console,
-** its start and its end on the kernel's clock, in a ring the worker reads behind
-** TraceHead, the oldest overwritten. An end tells whether a run of that instance went
-** past its budget. */
+/* The trace the page draws: each instance of a slots' task, an event's under the period
+** SLOT_PERIODS, and each line of the console, its start and its end on the kernel's clock,
+** in a ring the worker reads behind TraceHead, the oldest overwritten. An end tells
+** whether a run of that instance went past its budget. */
 #define TRACE        8192u
 enum { TRACE_START = 1, TRACE_END, TRACE_LINE, TRACE_LINE_END };
 static uint32_t Trace[TRACE][2];
@@ -275,7 +276,7 @@ static void PDropped(Context *c, const Word *w)
 static struct {
    const volatile uint32_t *Excluded;
    uint32_t Start, Asked;
-} Spent[SLOT_PERIODS];
+} Spent[SLOT_LEVELS];
 
 /* SPEND ( us -- ): Holds the processor until the word's own time, as its slot measures
 ** it, reaches the n microseconds of this SPEND and those before it in the run, the slots
@@ -304,7 +305,7 @@ static void PSpend(Context *c, const Word *w)
      while (ForthNow() - start < wait)
         ;
   else {
-     for (k = 0; k < SLOT_PERIODS - 1 && Spent[k].Excluded != c->Excluded &&
+     for (k = 0; k < SLOT_LEVELS - 1 && Spent[k].Excluded != c->Excluded &&
                  Spent[k].Excluded != NULL; k += 1);
      if (Spent[k].Excluded != c->Excluded || Spent[k].Start != c->Start) {
         Spent[k].Excluded = c->Excluded;
@@ -389,6 +390,25 @@ static void SlotTask(void *argument)
   OSEndTask();
 } /* end of SlotTask */
 
+/* EventTask: That of an event's entry, one instance a release. */
+static void *Events[EVENT_ENTRIES];
+
+void ForthRelease(int event)
+{
+  OSScheduleSuspendedTask(Events[event]);
+} /* end of ForthRelease */
+
+static void EventTask(void *argument)
+{
+  int over;
+  Note(TRACE_START,SLOT_PERIODS,0);
+  InSlot += 1;
+  over = EventsRun((int)(intptr_t)argument);
+  InSlot -= 1;
+  Note(TRACE_END,SLOT_PERIODS,over != 0);
+  OSSuspendSynchronousTask();
+} /* end of EventTask */
+
 static UINT8 Overrun(void *argument)
 {
   (void)argument;
@@ -404,6 +424,10 @@ __attribute__((export_name("web_init"))) void WebInit(void)
   for (i = 0; i < SLOT_PERIODS; i += 1)
      (void)OSCreateTask(SlotTask,0,(INT32)SlotPeriod[i],(INT32)SlotPeriod[i],
                         (void *)(intptr_t)i);
+  for (i = 0; i < EVENT_ENTRIES; i += 1) {
+     Events[i] = OSCreateEventDescriptor();
+     (void)OSCreateSynchronousTask(EventTask,EVENT_PERIOD,Events[i],(void *)(intptr_t)i);
+  }
   OSSetOverrunHook(Overrun);
   WebKernelBoot(Wall());
   Flush();
@@ -469,14 +493,14 @@ __attribute__((export_name("web_clock"))) uint32_t WebClock(void)
 ** error, name and its length, runs, longest time, runs over budget, worst case admitted
 ** and budget, in us, and the text of its error and its length. */
 #define VIEW_ENTRY 11
-static uint32_t View[2 + SLOTS * VIEW_ENTRY];
+static uint32_t View[2 + ENTRIES * VIEW_ENTRY];
 
 __attribute__((export_name("web_view"))) uint32_t *WebView(void)
 {
   int i;
   View[0] = SlotsLoad();
   View[1] = SLOT_BOUND;
-  for (i = 0; i < SLOTS; i += 1) {
+  for (i = 0; i < ENTRIES; i += 1) {
      uint32_t *e = &View[2 + i * VIEW_ENTRY];
      const char *text;
      SlotView v;

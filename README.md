@@ -107,6 +107,28 @@ its share until you `stop` it.
 Without this rule, words on trial made promoted words miss their deadlines. We measured
 this on a Pico W.
 
+### On an event
+
+On the web page only for now, a word can also run on an event instead of a period:
+
+```forth
+: press  1 20 lshift toggle ;
+' press event        \ slot 16, run only when asked for
+16 signal            \ runs it now, from the console or from another word
+16 200 after         \ runs it in 200 ms
+16 stop
+```
+
+- There are four such slots, 16 to 19. Each one is an event-driven task of the kernel.
+- A run may take 500 µs. Past that it is cut, as a run of any other slot is.
+- Together the events get 500 µs in each 5 ms, however many signals come: the kernel puts
+  off the rest (its total bandwidth server). So they never take time promised to a
+  promoted word. The first word bound to an event reserves that share, and `event` says
+  `processor full` if it does not fit.
+- Several signals before the word runs make one run.
+- From the console, a signal waits for the next release of the 1 ms task. From a slot it
+  is taken at once.
+
 ### The budget
 
 Each run has a budget: a tenth of the period on trial, the worst case once promoted. The

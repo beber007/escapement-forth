@@ -20,7 +20,7 @@
     --pcb: #1d5a3c; --pcb-edge: #154530; --pad: #d8b25a;
     --led-off: #2c4a3b; --led-on: #ffb13b; --led-glow: rgba(255, 177, 59, 0.65);
     --shadow: 0 1px 2px rgba(31, 35, 40, 0.06), 0 0.5rem 1.5rem rgba(31, 35, 40, 0.08);
-    --row0: #1f7a55; --row1: #2f6fb0; --row2: #8a5cc2; --row3: #a86500; --row4: #6e7781;
+    --row0: #1f7a55; --row1: #2f6fb0; --row2: #8a5cc2; --row3: #a86500; --row4: #b0406f; --row5: #6e7781;
     --over: #cf222e; --over-bg: rgba(207, 34, 46, 0.10);
   }
   @media (prefers-color-scheme: dark) {
@@ -33,7 +33,7 @@
       --pcb: #15402b; --pcb-edge: #0e2f1f; --pad: #b8954a;
       --led-off: #1f3a2c; --led-on: #ffb13b; --led-glow: rgba(255, 177, 59, 0.6);
       --shadow: 0 1px 2px rgba(0, 0, 0, 0.4), 0 0.5rem 1.5rem rgba(0, 0, 0, 0.35);
-      --row0: #3fb980; --row1: #58a6ff; --row2: #bc8cff; --row3: #e3b341; --row4: #9198a1;
+      --row0: #3fb980; --row1: #58a6ff; --row2: #bc8cff; --row3: #e3b341; --row4: #f778ba; --row5: #9198a1;
       --over: #ff7b72; --over-bg: rgba(255, 123, 114, 0.12);
     }
   }
@@ -77,9 +77,10 @@
      more room for each where the window has it. */
   .pair { display: grid; grid-template-columns: minmax(0, 3fr) minmax(0, 7fr); gap: 0.625rem;
           height: 18.75rem; }
+  .pair:has(.prow:last-child:not([hidden])) { height: 22rem; }   /* the events' slots seen */
   .pair .window { display: flex; flex-direction: column; min-height: 0; }
   .pair .terminal { flex: 1 1 0; height: auto; min-height: 0; }
-  @media (max-width: 1099px) { .pair { grid-template-columns: minmax(0, 1fr); height: auto; }
+  @media (max-width: 1099px) { .pair, .pair:has(.prow:last-child:not([hidden])) { grid-template-columns: minmax(0, 1fr); height: auto; }
                                .pair .terminal { flex: none; height: 13.75rem; } }
 
   .window { border-radius: 0.75rem; overflow: hidden; background: var(--term-bg);
@@ -228,6 +229,7 @@
   @media (min-width: 1100px) { .summary { display: none; } }
   .pool-card { display: flex; flex-direction: column; min-height: 0; }
   #pool { flex: 1; display: grid; grid-auto-rows: minmax(0, 1fr); gap: 0.3125rem; min-height: 0; }
+  .prow[hidden] { display: none; }
   .prow { display: grid; grid-template-columns: 3.125rem repeat(4, minmax(0, 1fr)); gap: 0.3125rem; min-height: 0; }
   @media (max-width: 1099px) { .prow { grid-template-columns: repeat(2, minmax(0, 1fr)); }
                               .prow .phead { grid-column: 1 / -1; } }
@@ -439,6 +441,8 @@
   // be run alone, and blink goes on through all but the last.
   const STOP_ALL = "0 stop 1 stop 2 stop 3 stop 4 stop 5 stop 6 stop 7 stop 8 stop 9 stop " +
                    "10 stop 11 stop 12 stop 13 stop 14 stop 15 stop";
+  // The events' slots, typed after it where there are any: no board has them yet.
+  const STOP_EVENTS = "16 stop 17 stop 18 stop 19 stop";
   const PINS_OFF = "-1 low";   // stopped, a pin keeps its state
   const BLINK = [": blink  1 15 lshift toggle ;", "' blink 100 every"];
   const SETUP = [STOP_ALL, PINS_OFF, ...BLINK];
@@ -735,7 +739,7 @@
   }
 
   // ---- The timeline: what the kernel ran (view.js), the last view.window us of its clock.
-  const ROWS = ["1 ms", "10 ms", "100 ms", "1 s", "console"];
+  const ROWS = ["1 ms", "10 ms", "100 ms", "1 s", "event", "console"];
   const PERIODS = [1000, 10000, 100000, 1000000];
   const canvas = document.getElementById("timeline");
   const context = canvas.getContext("2d");
@@ -755,12 +759,15 @@
     context.setTransform(ratio, 0, 0, ratio, 0, 0);
     context.clearRect(0, 0, w, h);
     const rem = parseFloat(css.fontSize) / 16;
-    const label = (w < 480 ? 64 : 96) * rem, axis = 18 * rem, row = (h - axis) / ROWS.length;
-    const names = rowNames(pool), quiet = (r) => r < 4 && names[r] === "";
+    const label = (w < 480 ? 64 : 96) * rem, axis = 18 * rem, names = rowNames(pool);
+    // rows: The rows drawn, from the top: the events' while a word is bound to one, or has run.
+    const evented = names[4] !== "" || view.instances.some((i) => i.row === 4);
+    const rows = [0, 1, 2, 3, 4, 5].filter((r) => r !== 4 || evented), row = (h - axis) / rows.length;
+    const quiet = (r) => r < 5 && names[r] === "";
     const WINDOW = view.window, right = view.edge(), left = right - WINDOW;
     // now: The clock the axis counts back from: where the view stopped, scrolled back or not.
     const now = view.stopped !== null ? view.stopped : right;
-    layout = { label, row, left, right, now, WINDOW, w };
+    layout = { label, row, rows, left, right, now, WINDOW, w };
     const x = (t) => label + (w - label) * (t - left) / WINDOW;
     context.font = 11.5 * rem + "px ui-monospace, Menlo, monospace";
     context.textBaseline = "middle";
@@ -772,17 +779,17 @@
         text = text.slice(0, -1);
       return text + "…";
     };
-    for (let r = 0; r < ROWS.length; r += 1) {
+    for (const [at, r] of rows.entries()) {
       context.fillStyle = color("--muted");
       // Its words under the period, or beside it where a row is too low for two lines.
       const low = row < 30 * rem, indent = low ? context.measureText("100 ms ").width : 0;
-      context.fillText(ROWS[r], 0, row * r + row / 2 - (!low && r < 4 && names[r] ? 6 * rem : 0));
-      if (r < 4 && names[r]) {
+      context.fillText(ROWS[r], 0, row * at + row / 2 - (!low && r < 5 && names[r] ? 6 * rem : 0));
+      if (r < 5 && names[r]) {
         context.fillStyle = color("--ink");
-        context.fillText(fit(names[r], label - 6 - indent), indent, row * r + row / 2 + (low ? 0 : 7 * rem));
+        context.fillText(fit(names[r], label - 6 - indent), indent, row * at + row / 2 + (low ? 0 : 7 * rem));
       }
       context.fillStyle = color("--line");
-      context.fillRect(label, row * (r + 1) - 0.5, w - label, 1);
+      context.fillRect(label, row * (at + 1) - 0.5, w - label, 1);
     }
     context.fillStyle = color("--muted");
     for (let p = 0; p < PERIODS.length; p += 1) {
@@ -792,7 +799,7 @@
         context.fillRect(x(t), row * p + 3, 1, 5);
     }
     context.globalAlpha = 1;
-    const counts = [0, 0, 0, 0, 0];
+    const counts = [0, 0, 0, 0, 0, 0];
     let over = 0;
     for (const i of view.instances) {
       const stop = i.end === null ? right : i.end;
@@ -802,7 +809,7 @@
         counts[i.row] += 1;
         over += i.over ? 1 : 0;
       }
-      const hue = i.over ? color("--over") : color("--row" + i.row), top = row * i.row;
+      const hue = i.over ? color("--over") : color("--row" + i.row), top = row * rows.indexOf(i.row);
       context.fillStyle = hue;
       context.globalAlpha = quiet(i.row) ? 0.2 : 0.55;
       context.fillRect(x(Math.max(i.start, left)), top + row / 2 - 0.5, x(Math.min(stop, right)) - x(Math.max(i.start, left)), 1);
@@ -835,8 +842,8 @@
     context.textAlign = "left";
     if (performance.now() - summed > 500) {
       summed = performance.now();
-      const text = T[lang].summary(span(WINDOW, lang), ROWS.slice(0, 4).map((r, p) => r + " " +
-                   T[lang].releases(counts[p])).join(", "), T[lang].runs(over));
+      const text = T[lang].summary(span(WINDOW, lang), rows.slice(0, -1).map((r) => ROWS[r] + " " +
+                   T[lang].releases(counts[r])).join(", "), T[lang].runs(over));
       summary.textContent = text;
       canvas.setAttribute("aria-label", text);
     }
@@ -868,7 +875,7 @@
   // they are, a scale chosen about the same edge, and over the timeline says what ran
   // under it; a touch does not: Pause does that.
   function describe(i) {
-    const lines = [i.row === 4 ? T[lang].tipConsole : T[lang].tipTask(ROWS[i.row], rowNames(pool)[i.row]),
+    const lines = [i.row === 5 ? T[lang].tipConsole : T[lang].tipTask(ROWS[i.row], rowNames(pool)[i.row]),
                    T[lang].tipAgo(time(layout.now - i.start, lang))];
     if (i.end === null || i.end > layout.right)
       lines.push(T[lang].tipRunning);
@@ -893,9 +900,9 @@
       tip.hidden = true;
       return;
     }
-    const r = Math.floor(py / layout.row);
+    const r = layout.rows[Math.floor(py / layout.row)];
     const t = layout.left + (px - layout.label) / (layout.w - layout.label) * layout.WINDOW;
-    const i = px < layout.label || r > 4 ? null : hit(view.instances, r, t, 4 * layout.WINDOW / (layout.w - layout.label), layout.left, layout.right);
+    const i = px < layout.label || r === undefined ? null : hit(view.instances, r, t, 4 * layout.WINDOW / (layout.w - layout.label), layout.left, layout.right);
     tip.hidden = i === null;
     if (i === null)
       return;
@@ -1019,7 +1026,7 @@
   const gaugeBound = document.getElementById("gauge-bound");
   const gaugeText = document.getElementById("gauge-text");
   const heads = [];
-  for (let p = 0; p < PERIODS.length; p += 1) {
+  for (let p = 0; p < 5; p += 1) {   // the events after the periods
     const prow = document.createElement("div");
     prow.className = "prow";
     const head = document.createElement("div");
@@ -1055,6 +1062,9 @@
   // A slot is drawn over for a second and a half after a run of it went over.
   function showPool() {
     const now = performance.now();
+    // The events' slots, seen once a word is bound to one.
+    const events = document.getElementById("pool").lastElementChild;
+    events.hidden = !pool.slice(16).some((e) => e.state !== 0);
     cells.forEach((c, i) => {
       const e = pool[i] || { state: 0 };
       const failed = e.state !== 0 && e.error !== "";
@@ -1064,12 +1074,12 @@
         c.over = e.over;
         c.lately = now;
       }
-      c.cell.className = "cell " + ["free", "trial", "promoted"][e.state] + (failed ? " failed" : "") +
+      c.cell.className = "cell " + ["free", "trial", "promoted", "event"][e.state] + (failed ? " failed" : "") +
                          (e.state !== 0 && !failed && now - (c.lately || -Infinity) < 1500 ? " overrun" : "") +
                          (e.state !== 0 && lookWords.includes(e.name) ? " look" : "");
       c.word.textContent = e.state === 0 ? T[lang].free : e.name;
       c.chip.textContent = "#" + i + (e.state === 0 ? "" : " " + (failed ? T[lang].failedChip :
-                           e.state === 1 ? T[lang].trial : T[lang].promoted));
+                           e.state === 1 ? T[lang].trial : e.state === 2 ? T[lang].promoted : ""));
       if (e.state === 0) {
         c.fill.style.width = "0";
         c.figures.textContent = c.figures.title = "";
@@ -1255,6 +1265,8 @@
       if (cost)
         setCost(Number(cost[1]));
       send(line, true, k < TOUR[step].quiet);
+      if (line === STOP_ALL && pool.length > 16)
+        send(STOP_EVENTS, true, true);
     }
   });
   document.getElementById("step-back").addEventListener("click", () => goTo(step - 1));

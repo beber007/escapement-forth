@@ -11,7 +11,8 @@
 ** each instant the hardware would interrupt, the comparator's or the 2^30 wraparound.
 ** There the timer's handler runs, and the tasks it elects are called on top of the one
 ** it interrupted, the console or a slot of a longer period, until that one is at the head
-** of the ready queue again: one stack, as on the board.
+** of the ready queue again: one stack, as on the board. The timer's handler runs too once
+** a slot signaled an event, as the software interrupt has it on the board.
 **
 ** The browser runs the worker every few ms at best, seconds apart in a tab left in the
 ** background. The time it held the worker the clock passes event by event, each release
@@ -39,7 +40,8 @@ static BOOL Started = FALSE;
 static uint32_t WallSeen;          /* the wall's time last given to the clock */
 
 /* Mirror of the head of the task control block, as far as the port reads it, that of the
-** hard kernel under EDF (EscapementHard.c), which keeps it private. */
+** hard kernel under EDF (EscapementHard.c), which keeps it private: the same for a
+** periodic task and an event-driven one. */
 typedef struct WebTCB {
   struct WebTCB *Next[2];
   UINT8 TaskState;
@@ -163,8 +165,10 @@ void WebKernelSync(uint32_t wall)
   if (pending > WEB_KERNEL_CATCH)
      pending = WEB_KERNEL_CATCH;
   while (TRUE) {
-     if (_OSComparatorInterruptFlag || OverflowPending) {
+     if (_OSComparatorInterruptFlag || OverflowPending ||
+         WebSoftTimerCleared != WebSoftTimerRequests) {   /* a slot signaled an event */
         WebTCB *interrupted = _OSActiveTask;
+        WebSoftTimerCleared = WebSoftTimerRequests;
         _OSTimerInterruptHandler();
         RunElected(interrupted);
         continue;

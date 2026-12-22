@@ -11,7 +11,7 @@ const WINDOWS = [ZOOM, 50000, 100000, SHORT, 500000, LONG, 2000000, 5000000, 100
 const KEPT = 10 * LONG;                 // us of instances kept behind the clock
 
 // timeline: What the kernel ran, from the trace: each instance of a task, the runs of it
-// between the tasks that preempted it, the row 4 the console's lines. frozen, if not null,
+// between the tasks that preempted it, the row 4 the events' and 5 the console's lines. frozen, if not null,
 // the clock the view stops at, and stopped the clock it stopped at, scrolled back from;
 // onFreeze called when the view stops by itself. held, if not null, the clock the view
 // stays at while the pointer is over it, the page's Pause and its note left as they are.
@@ -71,7 +71,7 @@ function timeline(onFreeze) {
       else if (kind === 2)
         end(period, t, over);
       else if (kind === 3 && m.board) {   // on its own core: nothing interrupts a line
-        line = { row: 4, start: t, end: null, over: false, runs: [[t, null]] };
+        line = { row: 5, start: t, end: null, over: false, runs: [[t, null]] };
         view.instances.push(line);
       }
       else if (kind === 4 && m.board) {
@@ -81,9 +81,9 @@ function timeline(onFreeze) {
         }
       }
       else if (kind === 3)
-        begin(4, t);
+        begin(5, t);
       else if (kind === 4)
-        end(4, t, false);
+        end(5, t, false);
       else if (kind === 5) {   // events lost: what was open will not end
         while (nested.length > 0)
           end(nested[0].row, t, false);
@@ -172,10 +172,10 @@ function hit(instances, row, t, slack, left, right) {
   return best;
 }
 
-// rowNames: For each period, the names of the words bound in its slots, "" for none.
+// rowNames: For each period, then the events, the names of the words bound in its slots, "" for none.
 function rowNames(pool) {
   const names = [];
-  for (let p = 0; p < 4; p += 1)
+  for (let p = 0; p < 5; p += 1)
     names.push(pool.slice(p * 4, p * 4 + 4).filter((e) => e.state !== 0).map((e) => e.name).join(" "));
   return names;
 }

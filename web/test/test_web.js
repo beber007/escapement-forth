@@ -40,8 +40,18 @@ let jump = 0, stallIn = -1;   // ms the clock jumps once, at the stallIn-th read
 // 2026-10-29). paused counts the jumps; seed draws the same intervals each run.
 let pauseEvery = 0, pauseMs = 0, pauseAt = 0, paused = 0, callReads = -1, seed = 1;
 const t0 = now(), wasm = new WebAssembly.Module(read(args[0]));
+// told: The Forth let say what is left to say, the kernel's nesting broken above all, which
+// it only does as the worker runs: before it is dropped for a new one, and at the end.
+let broken = 0;
+function told() {
+  if (forth !== undefined)
+    forth.web_run();
+  take();
+}
+
 // boot: A Forth anew, as the page's Restart starts it.
 function boot() {
+  told();
   forth = new WebAssembly.Instance(wasm, { env: {
     web_now: () => {
       // One reading of the wall: a second, made only while pausing, slowed a loop that
@@ -68,9 +78,11 @@ function boot() {
 }
 boot();
 
+// take: And what it says of the kernel's nesting kept, which any caller could drop.
 function take() {
   const s = output;
   output = "";
+  broken += s.split("nesting of the tasks broken").length - 1;
   return s;
 }
 
@@ -119,6 +131,7 @@ function stopAll() {
   let stops = "";
   for (let i = 0; i < 16; i += 1)
     stops += i + " stop ";
+  line("16 stop 17 stop 18 stop 19 stop");
   check("every slot stopped", line(stops).out.endsWith("ok\n"));
   check("  slots lists none", /^\s*load [0-9.]+%  ok\n$/.test(line("slots").out), line("slots").out);
 }
@@ -162,10 +175,10 @@ check("5 . prints 5", line("5 .").out === "5  ok\n", line("5 .").out);
 
 // view: The pool as worker.js reads it (platform_web.c, WebView).
 function view() {
-  const v = new Uint32Array(forth.memory.buffer, forth.web_view(), 2 + 16 * 11);
+  const v = new Uint32Array(forth.memory.buffer, forth.web_view(), 2 + 20 * 11);
   const name = (a, n) => String.fromCharCode(...new Uint8Array(forth.memory.buffer, a, n));
   const slots = [];
-  for (let i = 0; i < 16; i += 1) {
+  for (let i = 0; i < 20; i += 1) {
     const e = 2 + i * 11;
     slots.push({ state: v[e], error: v[e + 1] === 0 ? "" : name(v[e + 9], v[e + 10]),
                  name: v[e + 3] === 0 ? "" : name(v[e + 2], v[e + 3]), runs: v[e + 4], max: v[e + 5],
@@ -238,11 +251,12 @@ check("  in French, the number before dernières, in s from 1 s", summed.join("|
 
 // The timeline's rows named by the words bound in each period, the free slots left out;
 // a row with none named "".
-const bound = Array.from({ length: 16 }, () => ({ state: 0, name: "" }));
+const bound = Array.from({ length: 20 }, () => ({ state: 0, name: "" }));
 bound[4] = { state: 1, name: "work" };
 bound[6] = { state: 2, name: "busy" };
 bound[13] = { state: 2, name: "long" };
-check("each row named by its words", JSON.stringify(V.rowNames(bound)) === '["","work busy","","long"]',
+bound[17] = { state: 3, name: "press" };
+check("each row named by its words", JSON.stringify(V.rowNames(bound)) === '["","work busy","","long","press"]',
       V.rowNames(bound));
 
 // The views of the timeline, shortest first: the steps of a cost seen at 20 ms, where a run
@@ -572,6 +586,67 @@ r = line("1 2 + . spin 4 5 + .");
 check("a slot's output not in the line's", r.out.startsWith("3 9  ok\n") && /^x*$/.test(r.out.slice(8)), r.out);
 check("  but after it", r.out.length > 8, r.out);
 check("  nothing dropped", number(line("dropped .").out) === 0, line("dropped .").out);
+stopAll();
+idle(100);
+
+// Words on an event (#65): run once a signal, from the console or a slot, on top of the
+// slot that signals; after a delay; never once stopped. Their instances are on the
+// timeline's row 4.
+line("variable presses  : press  1 presses +! ;");
+const event = number(line("' press event").out.replace("slot", ""));
+const pressed = () => number(line("presses @ .").out);
+check("a word bound to an event", event === 16 && view().slots[16].state === 3 && view().slots[16].name === "press", event);
+idle(100);
+check("  not run before its signal", pressed() === 0, pressed());
+trace();
+line("16 signal");
+idle(60);
+check("  run once a signal", pressed() === 1, pressed());
+const runsOf = trace().filter((x) => x.period === 4 && (x.kind === 1 || x.kind === 2));
+check("  one instance on the row of the events", runsOf.map((x) => x.kind).join() === "1,2" && runsOf[1].over === 0, runsOf);
+line("16 200 after");
+idle(100);
+check("  not before the delay of AFTER", pressed() === 1, pressed());
+idle(200);
+check("  once after it", pressed() === 2, pressed());
+line(": ring  16 signal ;");
+line("' ring 100 every");
+before = pressed();
+idle(1050);
+runs = pressed() - before;
+check("  signaled by a slot, once a release", runs >= 9 && runs <= 13, runs);
+line("0 stop 8 stop");
+// At once: before the slot reads its next word, not at the end of the next 1 ms slot.
+line("variable asked  variable missed  : ring-now  presses @ 16 signal presses @ = if 1 missed +! then 1 asked +! ;");
+line("' ring-now 10 every");
+idle(1000);
+const missed = number(line("missed @ .").out), asked = number(line("asked @ .").out);
+check("  on top of the slot that signaled it, at once", asked > 50 && missed === 0, [asked, missed]);
+line("4 stop");
+line(": stuck  begin again ;  ' stuck event");
+line("17 signal");
+idle(60);
+check("  cut at its budget", view().slots[17].over === 1 && view().slots[17].budget === 500 &&
+      trace().some((x) => x.period === 4 && x.kind === 2 && x.over === 1), view().slots[17]);
+before = pressed();
+line("16 50 after 16 stop");
+idle(150);
+check("  not run once stopped", pressed() === before, pressed());
+line("");
+check("  its nesting whole, from the first test on", broken === 0, broken);
+stopAll();
+idle(100);
+
+// Five runs one on top of another, a period each and an event's: each SPEND holds its own
+// time, not that of the run above it. e starts late in a ms, for d to come in its middle;
+// 300, not 400: a SPEND counts from the start of the run, before e reads the clock.
+line("variable short  variable deep");
+line(": e  now 400 spend now swap - 300 < if 1 short +! then 1 deep +! ;  ' e event");
+line(": a  90000 spend ;  : b  9000 spend ;  : c  700 spend 16 signal 100 spend ;  : d  50 spend ;");
+line("' a 1000 every ' b 100 every ' c 10 every ' d 1 every");
+idle(4000);
+const deep = number(line("deep @ .").out), short = number(line("short @ .").out);
+check("a SPEND under and over four others holds its time", deep > 100 && short === 0, [deep, short]);
 stopAll();
 idle(100);
 
@@ -1091,6 +1166,9 @@ async function boardLinkChecks() {
   await link.close();
   await settle();
   check("a slot out of range is left out", boardFrame("s 1 2 \n99 1 0 0 0 0 0 w ").slots.length === 16);
+  const evented = boardFrame("s 1 2 \n17 3 5 40 0 0 500 press ").slots;
+  check("  a board's event shown, its slots then 20", evented.length === 20 && evented[17].name === "press" && evented[17].state === 3 &&
+        evented[16].state === 0, evented[17]);
   check("a frame of another kind is none", boardFrame("x 1") === null);
   // Events anywhere: in the text, in a character, in a frame. A byte of 0x1C in one is its own.
   const events = [];
@@ -1119,11 +1197,16 @@ async function boardLinkChecks() {
   tr.add(4 << 21 | 0x00030);
   tr.add(5 << 21 | 0x00040);
   tr.add(6 << 21 | 0x00050);
+  tr.add(7 << 21 | 0 << 19 | 0x00050);
+  tr.add(7 << 21 | 1 << 19 | 0x00050);
+  tr.add(7 << 21 | 2 << 19 | 0x00050);
   let m = tr.flush();
   const base = 0x7FFF0;
   check("the times unwrapped", m.trace[0] === base && m.trace[2] === base + 0x20 && m.trace[4] === base + 0xE, m.trace);
   check("the kinds as the timeline's", m.trace[1] === (1 | 1 << 8) && m.trace[3] === (2 | 1 << 8) && m.trace[5] === (2 | 3 << 8 | 1 << 16) &&
         m.trace[7] === 3 && m.trace[9] === 4 && m.trace[11] === 5, m.trace);
+  check("an event's instance on its row, its end over or not", m.trace[13] === (1 | 4 << 8) && m.trace[15] === (2 | 4 << 8) &&
+        m.trace[17] === (2 | 4 << 8 | 1 << 16), m.trace);
   check("a tick moves the clock alone", m.clock === base + 0x60, m.clock);
   m = tr.flush();
   check("nothing new, the clock kept", m.trace.length === 0 && m.clock === base + 0x60, m);
@@ -1134,7 +1217,7 @@ async function boardLinkChecks() {
   const beside = V.timeline(() => {});
   beside.traced({ board: true, clock: 500, trace: [100, 1 | 3 << 8, 150, 3, 200, 1, 250, 4, 300, 2, 400, 2 | 3 << 8 | 1 << 16] });
   const rowOf = (r) => beside.instances.find((i) => i.row === r);
-  check("a line beside the tasks", rowOf(4).start === 150 && rowOf(4).end === 250 && rowOf(4).runs.length === 1, rowOf(4));
+  check("a line beside the tasks", rowOf(5).start === 150 && rowOf(5).end === 250 && rowOf(5).runs.length === 1, rowOf(5));
   check("the tasks as they ran", rowOf(3).end === 400 && rowOf(3).over && rowOf(0).end === 300, beside.instances);
   // The tour on a board: a line once the one before ended and the slots came back after it.
   const typed = [], shown = [], ends = [];
@@ -1314,6 +1397,9 @@ function askingChecks() {
         run(true, (asked) => [{ pins: asked.length }]));
 }
 askingChecks();
+
+told();
+check("the nesting of the tasks whole to the end", broken === 0, broken);
 
 boardLinkChecks().catch((e) => check("the link's checks ran", false, String(e))).then(() => {
   say(failures === 0 ? "all passed" : failures + " FAILED");

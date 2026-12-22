@@ -15,7 +15,7 @@ const encoder = new TextEncoder();
 const LINE = 128;          // FORTH_LINE
 const TRACE = 8192;        // pairs of the ring of the trace (platform_web.c)
 const VIEW_ENTRY = 11;     // words of an entry of the view
-const SLOTS = 16;
+const SLOTS = 20;           // the events' four last
 const names = new TextDecoder();   // apart: decoder may hold the first bytes of a character
 let traceTail = 0, lastTelemetry = -Infinity;
 // The displays at $3C of I2C0 and I2C1 (chip_web.c): the count of changes each last sent.
