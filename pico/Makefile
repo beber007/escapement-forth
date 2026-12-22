@@ -39,7 +39,7 @@ INCLUDE = -I. -I../src -I$(PORT) -I$(E)/CORTEX-Mx -I$(E)
 CFLAGS = $(CPU) -Wall -c -g -fdata-sections -ffunction-sections \
          -ffreestanding -O2 -fno-strict-aliasing -MMD -MP
 # What must outlive a restart of core 0 (restart.c), out of the .bss its start clears.
-CFLAGS += -DFORTH_KEEP='__attribute__((section(".noinit")))'
+CFLAGS += -DFORTH_EVENTS -DFORTH_KEEP='__attribute__((section(".noinit")))'
 AFLAGS = $(CPU) -Wall -c -g -MMD -MP
 
 $(shell mkdir -p $(B))

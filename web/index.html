@@ -80,7 +80,9 @@
   .pair:has(.prow:last-child:not([hidden])) { height: 22rem; }   /* the events' slots seen */
   .pair .window { display: flex; flex-direction: column; min-height: 0; }
   .pair .terminal { flex: 1 1 0; height: auto; min-height: 0; }
-  @media (max-width: 1099px) { .pair, .pair:has(.prow:last-child:not([hidden])) { grid-template-columns: minmax(0, 1fr); height: auto; }
+  /* Two rules: a browser without :has() drops the whole of a list that holds one. */
+  @media (max-width: 1099px) { .pair { grid-template-columns: minmax(0, 1fr); height: auto; }
+                               .pair:has(.prow:last-child:not([hidden])) { height: auto; }
                                .pair .terminal { flex: none; height: 13.75rem; } }
 
   .window { border-radius: 0.75rem; overflow: hidden; background: var(--term-bg);
@@ -356,15 +358,16 @@
     <h2 data-i18n="rules">The rules</h2>
     <ul class="badges">
       <li data-i18n="badge1"><b>hard real time</b> · EDF</li>
-      <li data-i18n="badge2"><b>4 tasks</b> · 1, 10, 100, 1000 ms</li>
+      <li data-i18n="badge2"><b>4 periods</b> · 1, 10, 100, 1000 ms</li>
       <li data-i18n="badge3"><b>the Pico's Forth and kernel</b> · a Raspberry Pi Pico</li>
       <li data-i18n="badge4"><b>in your browser</b> · nothing is sent</li>
     </ul>
     <ol class="how" aria-label="How it works" data-i18n-label="how">
-      <li data-i18n="how1"><b>Four tasks, sixteen slots</b>The kernel has four tasks, with periods of 1, 10, 100 and 1000 ms.
-        Each has four slots. You attach words to them from the console: <code>' blink 100 every</code>.</li>
+      <li data-i18n="how1"><b>Twenty slots</b>The kernel has a task for each period: 1, 10, 100 and 1000 ms.
+        Each has four slots. You attach words to them from the console: <code>' blink 100 every</code>.
+        Four more slots run a word on demand: <code>' blink event</code> gives it slot 16, <code>16 signal</code> asks for a run, and <code>16 200 after</code> for one in 200 ms.</li>
       <li data-i18n="how2"><b>On trial first</b>A new word is on trial. It runs every period, and each run is timed. Its budget is a tenth of its period. If it goes over, it gets cut off.</li>
-      <li data-i18n="how3"><b>Promoted or refused</b>After ten runs, none over budget, <code>promote</code> reserves it a share of the processor. That time is guaranteed. All promoted words must fit in 70% of the processor. If they don't, the word is refused. Words on trial count too: all the budgets must fit in 95%. So nine words on trial at most.</li>
+      <li data-i18n="how3"><b>Promoted or refused</b>After ten runs, none over budget, <code>promote</code> reserves it a share of the processor. That time is guaranteed. All promoted words must fit in 70% of the processor. If they don't, the word is refused. Words on trial count too: all the budgets must fit in 95%. So nine words on trial at most. Once a word is bound to a slot on demand, those four slots reserve 10.2% together, which counts in both limits: eight words on trial at most.</li>
       <li data-i18n="how4"><b>Earliest deadline first</b>The kernel always runs the task with the earliest deadline (EDF).
         The 1 ms task interrupts the 1 s task. The console comes after all of them.</li>
     </ol>
@@ -375,20 +378,22 @@
     <ul>
       <li data-i18n="honest1">Forth and the kernel are the code of the real board, a Raspberry Pi Pico, compiled as is: the console and
         the slots (<code>src/</code>), Escapement's real-time kernel, which schedules by EDF (<code>EscapementHard.c</code>) and
-        the Pico's four tasks, one per period. Only the layer below changes (<code>web/platform_web.c</code>,
+        the Pico's tasks, one per period and one per slot run on demand. Only the layer below changes (<code>web/platform_web.c</code>,
         <code>web/kernel/</code>).</li>
       <li data-i18n="honest2">Here, the console is the kernel's background task. The slots interrupt it, and each
         other, where Forth reads the clock: every sixteen words. On the board, the console has its own core and never delays a slot.</li>
       <li data-i18n="honest3">The kernel's clock follows the browser's. The browser only runs the web page every few
         milliseconds, less often in a hidden tab. The kernel then catches up, one run after another.
         Each is on time for the kernel but late in real time. Beyond 200 ms, the rest is dropped.
+        <code>after</code> counts on the browser's clock: while the kernel catches up, a word that asks for itself again waits for the browser's next turn, and a new request may replace one not run yet.
         The browser sometimes pauses in the middle of a run, for garbage collection for example.
         A pause of more than about half a millisecond is counted neither by the clock nor in the measurements. The board has no
         such pauses.</li>
       <li data-i18n="honest4">On a real Pico, the times shown are the Pico's. Here, they are your browser's. They are read to a tenth of a
         millisecond, or to a millisecond depending on the browser. Some browsers round further to
         protect your privacy. The web page then says so. A very short word can show 0, and an
-        empty task has no width on the timeline. This web page says nothing about what the kernel
+        empty task has no width on the timeline. With a clock read to a millisecond, a much
+        shorter word can be measured at a whole one, and count as over a budget it would keep to on a Pico. This web page says nothing about what the kernel
         costs on a real chip, or about its energy use.</li>
       <li data-i18n="honest5">A typed line is stopped after 10 s, like Ctrl-C on the board. The words you define vanish with the web page: <code>save</code> has no flash to write to.</li>
     </ul>
@@ -441,7 +446,7 @@
   // be run alone, and blink goes on through all but the last.
   const STOP_ALL = "0 stop 1 stop 2 stop 3 stop 4 stop 5 stop 6 stop 7 stop 8 stop 9 stop " +
                    "10 stop 11 stop 12 stop 13 stop 14 stop 15 stop";
-  // The events' slots, typed after it where there are any: no board has them yet.
+  // The events' slots, typed after it where there are any: on a board, once a word is bound to one.
   const STOP_EVENTS = "16 stop 17 stop 18 stop 19 stop";
   const PINS_OFF = "-1 low";   // stopped, a pin keeps its state
   const BLINK = [": blink  1 15 lshift toggle ;", "' blink 100 every"];
@@ -552,11 +557,11 @@
   // Forth answers in English, as on the board.
   const FR = {
     lede: '<a href="https://github.com/beber007/escapement">Escapement</a> lance des tâches à intervalles fixes. Un mot Forth trop long est coupé. Ce noyau temps réel tourne sur un Raspberry Pi Pico. Ici, le même Forth et le même noyau tournent dans ton navigateur.',
-    badge1: "<b>temps réel dur</b> · EDF", badge2: "<b>4 tâches</b> · 1, 10, 100, 1000 ms",
+    badge1: "<b>temps réel dur</b> · EDF", badge2: "<b>4 périodes</b> · 1, 10, 100, 1000 ms",
     badge3: "<b>le Forth et le noyau du Pico</b> · un Raspberry Pi Pico", badge4: "<b>dans ton navigateur</b> · rien n'est envoyé",
-    how1: "<b>Quatre tâches, seize cases</b>Le noyau a quatre tâches. Leurs périodes sont de 1, 10, 100 et 1000 ms. Chacune a quatre cases. Tu y attaches des mots depuis la console : <code>' blink 100 every</code>.",
+    how1: "<b>Vingt cases</b>Le noyau a une tâche par période : 1, 10, 100 et 1000 ms. Chacune a quatre cases. Tu y attaches des mots depuis la console : <code>' blink 100 every</code>. Quatre autres cases lancent un mot à la demande : <code>' blink event</code> lui donne la case 16, <code>16 signal</code> demande un lancement, et <code>16 200 after</code> en demande un dans 200 ms.",
     how2: "<b>D'abord à l'essai</b>Un nouveau mot est à l'essai. Il tourne à chaque période, et chaque lancement est chronométré. Son budget est un dixième de sa période. S'il le dépasse, il est coupé.",
-    how3: "<b>Promu ou refusé</b>Après dix lancements sans dépasser son budget, <code>promote</code> lui réserve une part du processeur. Ce temps lui est garanti. Tous les mots promus doivent tenir dans 70 % du processeur. Sinon, le mot est refusé. Les mots à l'essai comptent aussi : tous les budgets doivent tenir dans 95 %. Donc neuf mots à l'essai au plus.",
+    how3: "<b>Promu ou refusé</b>Après dix lancements sans dépasser son budget, <code>promote</code> lui réserve une part du processeur. Ce temps lui est garanti. Tous les mots promus doivent tenir dans 70 % du processeur. Sinon, le mot est refusé. Les mots à l'essai comptent aussi : tous les budgets doivent tenir dans 95 %. Donc neuf mots à l'essai au plus. Dès qu'un mot est attaché à une case à la demande, ces quatre cases réservent 10,2 % à elles toutes, qui comptent dans les deux limites : huit mots à l'essai au plus.",
     how4: "<b>L'échéance d'abord</b>Le noyau fait toujours passer la tâche dont l'échéance est la plus proche (EDF). La tâche de 1 ms interrompt celle de 1 s. La console passe après toutes.",
     demo: '<a href="https://youtu.be/f03H2mjgLlU">Voir la démo (2 min)</a>',
     rules: "Les règles", tour: "Visite guidée", cost: "Coût de <code>work</code>",
@@ -564,10 +569,10 @@
     waiting: "en attente, interrompue", release: "lancement", overlegend: "au-delà du budget",
     pool: "Le tableau des cases", poolnote: "temps le plus long / budget",
     honest: "Cette page web et la carte",
-    honest1: "Le Forth et le noyau sont le code de la vraie carte, un Raspberry Pi Pico, compilé tel quel : la console et les cases (<code>src/</code>), le noyau temps réel d'Escapement, qui ordonnance par EDF (<code>EscapementHard.c</code>) et les quatre tâches du Pico, une par période. Seule la couche du dessous change (<code>web/platform_web.c</code>, <code>web/kernel/</code>).",
+    honest1: "Le Forth et le noyau sont le code de la vraie carte, un Raspberry Pi Pico, compilé tel quel : la console et les cases (<code>src/</code>), le noyau temps réel d'Escapement, qui ordonnance par EDF (<code>EscapementHard.c</code>) et les tâches du Pico, une par période et une par case lancée à la demande. Seule la couche du dessous change (<code>web/platform_web.c</code>, <code>web/kernel/</code>).",
     honest2: "Ici, la console est la tâche de fond du noyau. Les cases l'interrompent, et s'interrompent entre elles, là où le Forth lit l'horloge : tous les seize mots. Sur la carte, la console a son propre cœur et ne retarde jamais une case.",
-    honest3: "L'horloge du noyau suit celle du navigateur. Le navigateur ne fait tourner la page web qu'à quelques millisecondes d'intervalle, et moins souvent si l'onglet est caché. Le noyau rattrape alors son retard, un lancement après l'autre. Chacun est à l'heure pour le noyau, mais en retard sur l'heure réelle. Au-delà de 200 ms, le reste est abandonné. Le navigateur fait parfois une pause en plein lancement, par exemple pour le ramasse-miettes. Une pause de plus d'une demi-milliseconde environ ne compte ni dans l'horloge ni dans les mesures. La carte, elle, n'a pas ces pauses.",
-    honest4: "Sur un vrai Pico, les temps affichés sont ceux du Pico. Ici, ce sont ceux de ton navigateur. Ils sont lus au dixième de milliseconde, ou à la milliseconde selon le navigateur. Certains navigateurs arrondissent davantage pour protéger ta vie privée. La page web le dit alors. Un mot très court peut donc afficher 0, et une tâche vide n'a pas de largeur sur la frise. Cette page web ne dit rien du coût du noyau sur une vraie puce, ni de sa consommation.",
+    honest3: "L'horloge du noyau suit celle du navigateur. Le navigateur ne fait tourner la page web qu'à quelques millisecondes d'intervalle, et moins souvent si l'onglet est caché. Le noyau rattrape alors son retard, un lancement après l'autre. Chacun est à l'heure pour le noyau, mais en retard sur l'heure réelle. Au-delà de 200 ms, le reste est abandonné. <code>after</code> compte sur l'horloge du navigateur : pendant le rattrapage, un mot qui se redemande lui-même attend le tour suivant du navigateur, et une nouvelle demande peut remplacer une demande pas encore servie. Le navigateur fait parfois une pause en plein lancement, par exemple pour le ramasse-miettes. Une pause de plus d'une demi-milliseconde environ ne compte ni dans l'horloge ni dans les mesures. La carte, elle, n'a pas ces pauses.",
+    honest4: "Sur un vrai Pico, les temps affichés sont ceux du Pico. Ici, ce sont ceux de ton navigateur. Ils sont lus au dixième de milliseconde, ou à la milliseconde selon le navigateur. Certains navigateurs arrondissent davantage pour protéger ta vie privée. La page web le dit alors. Un mot très court peut donc afficher 0, et une tâche vide n'a pas de largeur sur la frise. Avec une horloge lue à la milliseconde, un mot bien plus court peut être mesuré à une milliseconde entière, et compter comme un dépassement alors qu'il tiendrait dans son budget sur un Pico. Cette page web ne dit rien du coût du noyau sur une vraie puce, ni de sa consommation.",
     honest5: "Une ligne tapée est arrêtée au bout de 10 s, comme Ctrl-C sur la carte. Les mots que tu crées disparaissent avec la page web : <code>save</code> n'a pas de flash où écrire.",
   };
   const FR_LABEL = { pins: "Broches", scale: "Échelle", lang: "Langue", how: "Comment ça marche", input: "Entrée Forth", tour: "Visite guidée",
@@ -582,8 +587,8 @@
           pasteStopped: "The paste stopped at this line. The lines after it were not sent.",
           pasteLong: "Line {n} is over 127 bytes. Nothing was sent.",
           boardFull: "The Pico's dictionary, the list of words, is full. Only loading its image again empties it.\n",
-          periodFull: "The four slots of that period are taken. n stop frees slot n.\n",
-          processorFull: "All the budgets must fit in 95% of the processor. n stop frees slot n.\n",
+          periodFull: "The four slots of that period, or the four for events, are taken. n stop frees slot n.\n",
+          processorFull: "All the budgets must fit in 95% of the processor, and the promoted words and the events in 70%. n stop frees slot n.\n",
           failed: "Forth could not start: ",
           board: "Connected to a Pico.",
           boardLost: "The Pico is gone. Connect it again, or click Restart Forth.",
@@ -594,7 +599,7 @@
           budget: "trial budget ", free: "free", trial: "trial", promoted: "promoted", failedChip: "failed",
           figures: (e) => time(e.max, "en") + " / " + time(e.budget, "en") + "\n" + count(e.runs) + (e.runs === 1 ? " run" : " runs") +
                           (e.over > 0 ? ", " + count(e.over) + " cut" : ""),
-          gauge: (l, b) => "Reserved load: " + share(l, "en") + " of the processor, slots' own cost included. Limit: " + share(b, "en") + ".",
+          gauge: (l, b) => "Reserved load: " + share(l, "en") + " of the processor, slots' own cost included, and the share of the slots on demand once one is taken. Limit: " + share(b, "en") + ".",
           runs: (n) => n + (n === 1 ? " run" : " runs"),
           releases: (n) => n + (n === 1 ? " run" : " runs"),
           summary: (w, rows, over) => "In the last " + w + ": " + rows + "; " + over + " over budget.",
@@ -614,8 +619,8 @@
           pasteStopped: "Le collage s'est arrêté à cette ligne. Les lignes suivantes n'ont pas été envoyées.",
           pasteLong: "La ligne {n} dépasse 127 octets. Rien n'a été envoyé.",
           boardFull: "Le dictionnaire du Pico, la liste des mots, est plein. Seul un nouveau chargement de son image le vide.\n",
-          periodFull: "Les quatre cases de cette période sont prises. n stop libère la case n.\n",
-          processorFull: "Tous les budgets doivent tenir dans 95 % du processeur. n stop libère la case n.\n",
+          periodFull: "Les quatre cases de cette période, ou les quatre des événements, sont prises. n stop libère la case n.\n",
+          processorFull: "Tous les budgets doivent tenir dans 95 % du processeur, et les mots promus et les événements dans 70 %. n stop libère la case n.\n",
           failed: "Le Forth n'a pas pu démarrer : ",
           board: "Relié à un Pico.",
           boardLost: "Le Pico n'est plus là. Rebranche-le, ou clique sur Relancer le Forth.",
@@ -626,7 +631,7 @@
           budget: "budget d'essai ", free: "libre", trial: "essai", promoted: "promu", failedChip: "en échec",
           figures: (e) => time(e.max, "fr") + " / " + time(e.budget, "fr") + "\n" + count(e.runs) + " fois" +
                           (e.over > 0 ? ", " + count(e.over) + (e.over < 2 ? " coupé" : " coupés") : ""),
-          gauge: (l, b) => "Charge réservée : " + share(l, "fr") + " du processeur, coût des cases compris. Limite : " + share(b, "fr") + ".",
+          gauge: (l, b) => "Charge réservée : " + share(l, "fr") + " du processeur, coût des cases compris, et part des cases à la demande dès que l'une est prise. Limite : " + share(b, "fr") + ".",
           runs: (n) => n + (n < 2 ? " lancement" : " lancements"),
           releases: (n) => n + (n < 2 ? " lancement" : " lancements"),
           summary: (w, rows, over) => (w === "1 s" ? "Sur la dernière seconde" : "Sur les " + w.replace(" ", " dernières ").replace(/ s$/, " secondes")) +

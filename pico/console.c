@@ -76,7 +76,9 @@
 #define FRAME_END            0x1F
 #define ASK_TRACE            0x0E
 #define ASK_NO_TRACE         0x0F
-#define EVENT                0x1C        /* and 3 bytes: 3 bits kind, 2 period, 19 time */
+#define EVENT                0x1C        /* and 3 bytes: 3 bits kind, 2 period, 19 time;
+                                         ** kind 7, an event's instance, has its start or
+                                         ** its end where the others have their period */
 #define EVENT_TICK           3
 #define EVENT_LINE           4
 #define EVENT_LINE_END       5
