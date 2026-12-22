@@ -1,7 +1,8 @@
-\ PWM on a Pico 2 and on the SoC of escapement-core, which have the same registers. A
-\ slice counts 0 to TOP and back, a pin high while the count is below its level. With a
-\ divider of 8 a count is 53.3 ns on both: 150 MHz / 8 on the Pico 2, every cycle of
-\ the SoC's 18.75 MHz. Not on a Pico: its PWM is elsewhere. Paste this first, once.
+\ PWM on a Pico 2 and on the SoC of escapement-core, which have the same registers; the
+\ SoC has slices 1, 2 and 4 only, on GPIO 2, 3, 4 and 25. A slice counts 0 to TOP and
+\ back, a pin high while the count is below its level. With a divider of 8 a count is
+\ 53.3 ns on both: 150 MHz / 8 on the Pico 2, every cycle of the SoC's 18.75 MHz. Not on
+\ a Pico: its PWM is elsewhere. Paste this first, once.
 $40020000 constant resets
 $40028000 constant io
 $400A8000 constant pwm-base

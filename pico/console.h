@@ -11,8 +11,8 @@
 ** core 0, set. */
 void ConsoleInit(void);
 
-/* Console: Core 1's code: reads lines on UART0, has the Forth interpret them, and sends
-** what the slots print; never returns. */
+/* Console: Core 1's code: reads lines on USB, on Bluetooth (a Pico W) or on UART0, has
+** the Forth interpret them, and sends what the slots print; never returns. */
 void Console(void);
 
 /* TraceOn, TraceNote: What core 0 tells of a task's instance for the page to draw, while
