@@ -61,6 +61,13 @@ uint32_t ForthBuild(void);
 uint32_t ForthMask(void);
 void ForthUnmask(uint32_t mask);
 
+#ifdef FORTH_EVENTS
+/* ForthRelease: Signals the kernel's event-driven task of an event's entry, which then
+** calls EventsRun once. Called on the kernel's core alone, its interrupts held, and not
+** again for that entry before EventsRun: the console's requests wait for the 1 ms slot. */
+void ForthRelease(int event);
+#endif
+
 /* ForthPlatformWords: Adds the words of the platform, the pins of the board, to the
 ** dictionary, through ForthAddWord. */
 void ForthPlatformWords(void);
