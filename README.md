@@ -11,6 +11,7 @@
   <img src="https://img.shields.io/badge/language-C-555555" alt="C">
   <img src="https://img.shields.io/badge/language-Forth-555555" alt="Forth">
   <img src="https://img.shields.io/badge/RP2040-Cortex--M0%2B-c51a4a?logo=raspberrypi&logoColor=white" alt="RP2040">
+  <img src="https://img.shields.io/badge/RP2350-Cortex--M33-c51a4a?logo=raspberrypi&logoColor=white" alt="RP2350">
   <img src="https://img.shields.io/badge/browser-WebAssembly-654ff0?logo=webassembly&logoColor=white" alt="WebAssembly">
   <a href="LICENSE"><img src="https://img.shields.io/badge/license-permissive-3fb950" alt="licence"></a>
 </p>
@@ -63,7 +64,7 @@ The Pico has two cores:
 
 ```mermaid
 flowchart LR
-  you["you, on USB or UART0"] --> c1["core 1<br>Forth console"]
+  you["you, on USB, Bluetooth or UART0"] --> c1["core 1<br>Forth console"]
   c1 -- "every, promote, stop" --> slots["slots<br>4 per period"]
   c0["core 0<br>hard kernel, EDF"] --> tasks["tasks of 1, 10, 100, 1000 ms"]
   tasks --> slots
@@ -187,16 +188,18 @@ slot against its budget. The times are the browser's, not the Pico's. The browse
 pauses are left out.
 
 The web page also simulates the RP2040's two I2C controllers. On each port, a SHT41 sensor
-answers at `$44`, an ADXL345 at `$53` and a display at `$3C`. The files of `examples/` run
-there as on a Pico. The bus times were measured on a Pico. Once something is sent to a
-display, the web page draws it under the pins. Paste `i2c.fs`, `hub.fs` and `oled.fs`: the
+answers at `$44`, an ADXL345 at `$53` and a display at `$3C`. The five I2C files of
+`examples/` run there as on a Pico. The bus times were measured on a Pico. Once something
+is sent to a display, the web page draws it under the pins. Paste `i2c.fs`, `hub.fs` and `oled.fs`: the
 display of I2C1 shows what the two sensors measure. The web page reads and writes these registers a cell at a time only. A
 `c@` on one, or a write to its atomic aliases (+$1000, +$2000, +$3000), gives `bad address`
 there. A Pico takes both.
 
-`examples/pwm.fs` and `examples/spi.fs` drive the RP2350's PWM and SPI0, so they run on a
-Pico 2 only, not on a Pico nor on the web page. On a Pico 2 on 2026-12-17, `pwm.fs` dimmed
-the LED on GP25, and `spi.fs`, looped inside SPI0, read back the bytes it sent.
+`examples/pwm.fs` and `examples/spi.fs` drive the RP2350's PWM and SPI0. They run on a
+Pico 2 and on [escapement-core](https://github.com/beber007/escapement-core)'s SoC, which
+has these registers at the same addresses, with fewer PWM slices. They do not run on a
+Pico, nor on the web page. On a Pico 2 on 2026-12-17,
+`pwm.fs` dimmed the LED on GP25, and `spi.fs`, looped inside SPI0, read back the bytes it sent.
 
 The console can also talk to a real Pico, Pico 2 or Pico W. In Chrome or Edge, click **Connect a Pico**
 and choose its serial port. A USB cable is enough: the board has a serial port on its own USB.

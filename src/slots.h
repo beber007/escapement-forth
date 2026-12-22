@@ -5,8 +5,9 @@
 /* File slots.h: The pool of slots: periodic tasks of the kernel, created before it
 ** starts, to which the console binds words while it runs.
 **
-** The kernel admits no task once it runs; the pool does instead. Each period of the pool
-** is one task, released whether a word is bound to it or not, and holds a few entries.
+** The kernel, as built for this pool, admits no task once it runs; the pool does
+** instead. Each period of the pool is one task, released whether a word is bound to it
+** or not, and holds a few entries.
 ** A word bound with EVERY is on trial: it runs, its time is measured, and nothing is
 ** promised. PROMOTE admits it, with a worst case drawn from what was measured, if the
 ** promoted words and the pool itself then fit under SLOT_BOUND of the processor. Each
@@ -14,8 +15,8 @@
 ** checks at NEXT: past it the run is cut and counted, and the word runs again at its
 ** next release. EVERY and PROMOTE refuse what would take the budgets of all the words and
 ** the pool past SLOT_ALL, for a word on trial not to delay a promoted one past its
-** deadline. The kernel enforces none: what the check does not reach, a word of C,
-** delays the tasks of later deadlines all the same.
+** deadline. The kernel, as built here, enforces none: what the check does not reach, a
+** word of C, delays the tasks of later deadlines all the same.
 **
 ** The console's core alone binds, promotes and stops, through a sequence counter; the
 ** kernel's core alone writes what it measures. A word that fails, its stack empty or

@@ -6,9 +6,10 @@
 ** core 1, the output of both cores, the clock and the pins.
 **
 ** Core 1 runs no kernel. It takes one interrupt, the timer's alarm 3 every millisecond,
-** which watches core 0 (restart.c), polls the USB (usb.c) and moves what UART0 or the USB received into a ring, a Ctrl-C a
-** break of the word the console runs (ForthBreak): a word typed at the console that loops
-** holds neither the watch nor the console. A fault on core 1 holds both: its HardFault loops,
+** which watches core 0 (restart.c), polls the USB (usb.c) and moves what UART0, the USB
+** or, on a Pico W, Bluetooth received into a ring, a Ctrl-C a break of the word the
+** console runs (ForthBreak): a word typed at the console that loops holds neither the
+** watch nor the console. A fault on core 1 holds both: its HardFault loops,
 ** above the interrupt. UART0 is on GP0 (TX) and GP1 (RX), 115200 baud,
 ** 8N1, the pins and settings of Escapement's UART driver. What a slot prints
 ** on core 0 goes into a ring that core 1 empties between its own lines; full, the ring

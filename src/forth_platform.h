@@ -2,8 +2,8 @@
 ** Escapement Forth - a Forth console beside the Escapement real-time OS.
 ** Distributed under the terms of LICENSE at the root of this repository.
 */
-/* File forth_platform.h: What the Forth asks of the platform it runs on: the host for
-** the tests, the Pico for the board.
+/* File forth_platform.h: What the Forth asks of the platform it runs on: a board, the
+** web page, the host for the tests, or the SoC of escapement-core.
 */
 
 #ifndef FORTH_PLATFORM_H

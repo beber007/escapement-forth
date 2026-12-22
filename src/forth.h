@@ -4,14 +4,17 @@
 */
 /* File forth.h: A minimal Forth, indirect threaded, written for the pool of slots.
 **
-** One core interprets and compiles what the console types; the other runs the words
-** bound to its slots, from tasks of the kernel. Both run the same inner interpreter, each
-** call with a context of its own, its stacks on the caller's: slots preempt one another
-** on the one stack of the kernel. The dictionary only grows, so a word, once defined,
-** never changes under a core that runs it; only defers do, by one store.
+** On the boards, one core interprets and compiles what the console types; the other
+** runs the words bound to its slots, from tasks of the kernel. On the web page and on
+** the SoC of escapement-core one core does both, the console the kernel's idle task.
+** Both run the same inner interpreter, each call with a context of its own, its stacks
+** on the caller's: slots preempt one another on the one stack of the kernel. The
+** dictionary only grows, so a word, once defined, never changes under a core that runs
+** it; only defers do, by one store.
 **
-** Portable C: the host builds it for the tests, the Pico for the board. What depends on
-** the platform, the output and the clock, it reaches through forth_platform.h.
+** Portable C: built for the boards, for the web page and, for the tests, for the host;
+** escapement-core builds it for its SoC. What depends on the platform, the output and
+** the clock, it reaches through forth_platform.h.
 */
 
 #ifndef FORTH_H
