@@ -718,7 +718,8 @@ static void Standard(void)
 ** ran. */
 static int Serve(void)
 {
-  int event, ran = 0;
+  int event;
+  volatile int ran = 0;   /* kept through longjmp */
   for (event = 0; event < EVENT_ENTRIES; event += 1)
      while (Released[event] > 0) {
         Released[event] -= 1;
