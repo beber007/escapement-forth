@@ -714,23 +714,29 @@ static void Standard(void)
 
 
 #ifdef FORTH_EVENTS
+/* ServeOne: Runs the event's task once. Apart from Serve, whose variables a longjmp would
+** lose. */
+static void ServeOne(int event)
+{
+  if (setjmp(Restart) == 0)
+     EventsRun(event);
+  else {
+     /* The kernel started again: its signals are lost. */
+     SlotsRestarted();
+     memset(Released,0,sizeof Released);
+  }
+} /* end of ServeOne */
+
 /* Serve: The kernel's event-driven tasks, each run as often as it was signaled. How many
 ** ran. */
 static int Serve(void)
 {
-  int event;
-  volatile int ran = 0;   /* kept through longjmp */
+  int event, ran = 0;
   for (event = 0; event < EVENT_ENTRIES; event += 1)
      while (Released[event] > 0) {
         Released[event] -= 1;
         ran += 1;
-        if (setjmp(Restart) == 0)
-           EventsRun(event);
-        else {
-           /* The kernel started again: its signals are lost. */
-           SlotsRestarted();
-           memset(Released,0,sizeof Released);
-        }
+        ServeOne(event);
      }
   return ran;
 } /* end of Serve */
