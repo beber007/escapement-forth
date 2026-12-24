@@ -144,9 +144,12 @@ A word can also run on an event instead of a period:
   kernel has it at once. The word then runs when its deadline comes first, and not before
   the deadline of its last run.
 
-The events have run on the web page and in the tests only, not on a board yet. Two parts of
-[issue #65](https://github.com/beber007/escapement-forth/issues/65) are missing: a word run
-by the I2C or by an edge of a pin, and the events on
+The events ran on a Pico on 2026-12-24, the image in RAM: signaled from the console and
+from a slot, after a delay, cut at the budget, and again after a word of an event had core
+0 restarted. They have not run on a Pico 2 nor on a Pico W yet.
+
+Two parts of [issue #65](https://github.com/beber007/escapement-forth/issues/65) are
+missing: a word run by the I2C or by an edge of a pin, and the events on
 [escapement-core](https://github.com/beber007/escapement-core)'s SoC.
 
 ### The budget

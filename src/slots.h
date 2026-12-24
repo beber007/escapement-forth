@@ -37,9 +37,9 @@
 /* All the budgets and the pool. Not all of the processor: a run passes its budget by up to
 ** 13 % (slow words on a Pico W, 2026-10-31), 5 % with four trials of 1 ms. */
 #define SLOT_ALL         950000
-/* us a release of an empty slot takes: 6.6 to 7.3 measured on the Pico before the events,
-** which add a test of three words to the 1 ms slot's, and more while one is asked for,
-** not measured yet. */
+/* us a release of an empty slot takes: 6.6 to 7.3 measured on the Pico before the events.
+** They add nothing measurable: a word of 83 ms, preempted by the 1 ms slot, took no longer
+** with them than without, one bound and asked for later included (Pico, 2026-12-24). */
 #define SLOT_COST        8
 #define SLOT_MIN_RUNS    10                        /* runs measured before a promotion */
 
