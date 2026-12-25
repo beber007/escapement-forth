@@ -44,7 +44,7 @@ This is a prototype: step 3 of [Escapement's issue #40](https://github.com/beber
 
 | | |
 |---|---|
-| Pico image | 33,416 bytes of code and constants (Forth, slots, console, kernel), and 104,656 bytes of RAM reserved at build time, 94,208 of them for the dictionary. GCC 16.2, 2026-12-24 |
+| Pico image | 33,464 bytes of code and constants (Forth, slots, console, kernel), and 104,656 bytes of RAM reserved at build time, 94,208 of them for the dictionary. GCC 16.2, 2026-12-24 |
 | Slots' own cost | 8 µs charged to each release, against 6.6 to 7.3 µs measured on the Pico ([issue #40](https://github.com/beber007/escapement/issues/40), step 1), before the words run on an event: what these add to the 1 ms task is not measured yet |
 | Budget check | About 13 % at most, on an empty `do loop`: 1,000 turns took 466 µs at the console and 529 µs in a slot (Pico W, 2026-10-24; the two cores' work was not quite the same) |
 | Restart of core 0 | 3 to 4 ms for core 1 to notice that core 0 is stuck and restart it, keeping the dictionary, the slots and the console; 5 ms more if interrupts are masked or the core faulted |
@@ -148,9 +148,10 @@ The events ran on a Pico on 2026-12-24, the image in RAM: signaled from the cons
 from a slot, after a delay, cut at the budget, and again after a word of an event had core
 0 restarted. They have not run on a Pico 2 nor on a Pico W yet.
 
-Two parts of [issue #65](https://github.com/beber007/escapement-forth/issues/65) are
-missing: a word run by the I2C or by an edge of a pin, and the events on
-[escapement-core](https://github.com/beber007/escapement-core)'s SoC.
+On [escapement-core](https://github.com/beber007/escapement-core)'s SoC the events run in
+its M-mode build only, and ran on its FPGA board on 2026-12-25. One part of
+[issue #65](https://github.com/beber007/escapement-forth/issues/65) is missing: a word run
+by the I2C or by an edge of a pin.
 
 ### The budget
 
