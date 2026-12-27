@@ -78,6 +78,11 @@ static volatile uint8_t Later FORTH_KEEP;        /* whether a request waits for 
 static volatile uint32_t Soonest FORTH_KEEP;     /* and the first of these Dues */
 #define NONE 1                  /* odd: no sequence */
 
+/* The pins whose edges run an event's word, written by the console's core alone. */
+enum { RISES = 0, FALLS, EDGES };
+static volatile uint32_t EdgePins[EVENT_ENTRIES][EDGES] FORTH_KEEP;
+static volatile uint8_t Watched FORTH_KEEP;     /* whether an event has any pin */
+
 /* Poll: On the kernel's core, releases the tasks of the events asked for and due. The
 ** clock read once: on the web page, so is it to unmask. A request for a word stopped
 ** since is dropped. */
@@ -120,6 +125,37 @@ static void Poll(void)
   ForthUnmask(mask);
 } /* end of Poll */
 
+/* Look: On the kernel's core, each ms, asks for the events whose pins had an edge. No
+** interrupt: however many edges come within a ms, they cost one look. The edges are taken
+** first, then each event's pins read, so that one told meanwhile misses none. Its sequence
+** is read before its pins: PStop takes these first, so those of a word stopped never go
+** with the sequence of the next. The interrupts held from the edges taken to the events
+** asked for: a restart in between would lose them. */
+static void Look(void)
+{
+  uint32_t had[EDGES] = {0, 0}, sequence, mask;
+  int event, edge, asked = 0;
+  for (event = 0; event < EVENT_ENTRIES; event += 1)
+     for (edge = 0; edge < EDGES; edge += 1)
+        had[edge] |= EdgePins[event][edge];
+  mask = ForthMask();
+  ForthEdges(&had[RISES],&had[FALLS]);
+  if ((had[RISES] | had[FALLS]) != 0) {
+     ForthBarrier();
+     for (event = 0; event < EVENT_ENTRIES; event += 1) {
+        sequence = Slots[SLOTS + event].Sequence;
+        ForthBarrier();
+        if ((EdgePins[event][RISES] & had[RISES]) || (EdgePins[event][FALLS] & had[FALLS])) {
+           WantedFor[event] = sequence;
+           asked = 1;
+        }
+     }
+  }
+  ForthUnmask(mask);
+  if (asked)
+     Poll();
+} /* end of Look */
+
 int EventsRun(int event)
 {
   Context c;
@@ -160,6 +196,8 @@ int SlotsRun(int period)
   Context c;
   int pass, i, over = 0;
   #ifdef FORTH_EVENTS
+     if (period == 0 && Watched)
+        Look();
      if (period == 0 && (Asked != Seen || (Later && (int32_t)(ForthNow() - Soonest) >= 0)))
         Poll();
   #endif
@@ -359,6 +397,7 @@ static uint32_t Share(uint32_t time, uint32_t period)
 #ifdef FORTH_EVENTS
 /* The server's share, taken whole as long as one word is bound to an event. */
 #define EVENT_SHARE Share(EVENT_BUDGET + SLOT_COST,EVENT_PERIOD)
+#define EDGE_SHARE Share(EDGE_COST,SlotPeriod[0])
 
 static int EventsBound(void)
 {
@@ -382,6 +421,8 @@ uint32_t SlotsLoad(void)
   #ifdef FORTH_EVENTS
      if (EventsBound())
         load += EVENT_SHARE;
+     if (Watched)
+        load += EDGE_SHARE;
   #endif
   return load;
 } /* end of SlotsLoad */
@@ -556,6 +597,56 @@ static void PAfter(Context *c, const Word *w)
   }
   Ask(c,FORTH_POP(c),TIMED,(uint32_t)ms);
 } /* end of PAfter */
+
+/* Tell: The event's pins for that edge, in place of those it had. The edges kept from
+** before are forgotten, but not those of a pin an entry already has, this one or another:
+** the kernel's core took them within the last ms, or is about to. One it has just taken
+** may still run the word told meanwhile. */
+static void Tell(int event, int edge, uint32_t pins)
+{
+  uint32_t others = 0, old[EDGES], some = 0;
+  int i;
+  for (i = 0; i < EVENT_ENTRIES; i += 1)
+     others |= EdgePins[i][edge];
+  old[edge] = pins & ~others;
+  old[!edge] = 0;
+  if (old[edge] != 0)
+     ForthEdges(&old[RISES],&old[FALLS]);
+  ForthBarrier();       /* after the entry's sequence, and before the next */
+  EdgePins[event][edge] = pins;
+  ForthBarrier();
+  for (i = 0; i < EVENT_ENTRIES; i += 1)
+     some |= EdgePins[i][RISES] | EdgePins[i][FALLS];
+  Watched = some != 0;
+} /* end of Tell */
+
+static void OnEdge(Context *c, int edge)
+{
+  Cell n;
+  uint32_t pins;
+  if (!ForthOnConsole(c)) {
+     c->Error = FORTH_ARGUMENT;
+     return;
+  }
+  FORTH_NEED(c,2);
+  pins = (uint32_t)FORTH_POP(c);
+  n = FORTH_POP(c);
+  if (n < SLOTS || n >= ENTRIES || Slots[n].State != SLOT_EVENT) {
+     c->Error = FORTH_ARGUMENT;
+     return;
+  }
+  if (pins != 0 && !Watched &&
+      (SlotsLoad() + EDGE_SHARE > SLOT_BOUND || Budgets() + EDGE_SHARE > SLOT_ALL)) {
+     c->Error = FORTH_PROCESSOR_FULL;
+     return;
+  }
+  Tell((int)n - SLOTS,edge,pins);
+} /* end of OnEdge */
+
+/* ON-RISE, ON-FALL ( n mask -- ): Signals the event's entry n at each edge of these pins,
+** in place of those it had for that edge, at the next turn of the 1 ms slot; none with 0. */
+static void POnRise(Context *c, const Word *w) { (void)w; OnEdge(c,RISES); }
+static void POnFall(Context *c, const Word *w) { (void)w; OnEdge(c,FALLS); }
 #endif
 
 /* Read: On the console's core, an entry's figures, read again while the kernel's core
@@ -643,6 +734,12 @@ static void PStop(Context *c, const Word *w)
   Slot *s;
   (void)w;
   if ((s = Entry(c)) != NULL) {
+     #ifdef FORTH_EVENTS
+        if (s >= &Slots[SLOTS]) {   /* first: an entry freed has no pins */
+           Tell((int)(s - &Slots[SLOTS]),RISES,0);
+           Tell((int)(s - &Slots[SLOTS]),FALLS,0);
+        }
+     #endif
      Bind(s,NULL,SLOT_FREE,0);
      #ifdef FORTH_EVENTS
         ForthBarrier();
@@ -768,11 +865,15 @@ void SlotsWords(void)
               Requests[side][kind][i].Count = Served[side][kind][i] = 0;
         WantedFor[i] = RunningFor[i] = NONE;
         Released[i] = 0;
+        EdgePins[i][RISES] = EdgePins[i][FALLS] = 0;
      }
+     Watched = 0;
      Asked = Seen = Soonest = 0;
      Later = 0;
      ForthAddWord("event",PEvent,0);
      ForthAddWord("signal",PSignal,0);
+     ForthAddWord("on-rise",POnRise,0);
+     ForthAddWord("on-fall",POnFall,0);
      ForthAddWord("after",PAfter,0);
   #endif
   ForthAddWord("every",PEvery,0);

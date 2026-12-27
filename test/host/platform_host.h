@@ -17,6 +17,10 @@ extern int OutputLength;
 extern uint32_t Clock;
 #ifdef FORTH_EVENTS
 extern int Released[EVENT_ENTRIES];   /* the kernel's signals to each event's task */
+extern uint32_t Rises, Falls;         /* the edges the pins keep, until ForthEdges */
+extern int EdgesAsked;                /* the calls of ForthEdges */
+extern int EdgesMasked;               /* whether the last held the interrupts */
+extern void (*AtEdges)(void);         /* called once, as the next ForthEdges starts */
 #endif
 extern int Readings;       /* of the clock, by ForthNow */
 extern int BarrierIn;      /* AtBarrier called at the n-th ForthBarrier from here, */

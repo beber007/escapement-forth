@@ -773,6 +773,28 @@ static void One(void)
   SlotsRun(0);
 } /* end of One */
 
+static void FallAndRun(void)
+{
+  Falls |= 16;
+  SlotsRun(0);
+} /* end of FallAndRun */
+
+static void Replace(void)
+{
+  ForthInterpret("17 32 on-fall");
+} /* end of Replace */
+
+static void Rebind(void)
+{
+  ForthInterpret("17 stop ' w event");
+} /* end of Rebind */
+
+static void TellAndFall(void)
+{
+  ForthInterpret("17 4 on-fall");
+  Falls |= 4;
+} /* end of TellAndFall */
+
 /* Events: Words run on an event (#65): the tasks of the kernel are Serve's. */
 static void Events(void)
 {
@@ -917,7 +939,7 @@ static void Events(void)
   Fresh();
   Type("variable n : w 1 n +! ; ' w event : s 16 signal ; ' s 10 every");
   AtBarrier = TenAndServe;
-  BarrierIn = 1;
+  BarrierIn = 5;   /* Bind's first, past the four that take its pins */
   Type("16 stop");
   Run(0,1);
   Served("signaled as it was stopped",0);
@@ -947,6 +969,182 @@ static void Events(void)
   for (i = 0; i < EVENT_ENTRIES; i += 1)
      Released[i] = 0;
 } /* end of Events */
+
+/* Edge: Falling edges on these pins, then a turn of the 1 ms slot. */
+static void Edge(uint32_t falls)
+{
+  Falls |= falls;
+  Run(0,1);
+} /* end of Edge */
+
+/* Edges: Words run on an edge of a pin (#65), which the platform keeps until asked. */
+static void Edges(void)
+{
+  Fresh();
+  Rises = Falls = 0;
+  CASE("on-fall of no event"," ok\n on-fall bad argument\n",": w ;","16 1 on-fall");
+  CASE("on-fall of a period's entry","slot 4  ok\n on-fall bad argument\n",": w ; ' w 10 every",
+       "4 1 on-fall");
+  CASE("on-rise past the entries"," on-rise bad argument\n","20 1 on-rise");
+  CASE("on-rise with one number"," on-rise stack empty\n","1 on-rise");
+  CASE("on-fall in a slot"," ok\nslot 16 slot 4  ok\n",": w ; : s 16 1 on-fall ;",
+       "' w event ' s 10 every");
+  Run(1,1);
+  Type("slots");
+  Expect("refused there"," ok\nslot 16 slot 4  ok\n\n4 10000us s trial runs 1 max 0 failed: bad argument"
+         "\n16 w event runs 0 max 0 \nload 11.1% with trials 21.1%  ok\n");
+
+  /* What the look at the pins costs, counted while an event has any, and refused past the
+  ** bounds. */
+  CASE("the pins' share"," ok\nslot 16  ok\n\n16 w event runs 0 max 0 \nload 13.6%  ok\n"
+       "\n16 w event runs 0 max 0 \nload 11.1%  ok\n",": w ;","' w event",
+       "16 1 on-fall 16 1 on-rise slots","16 0 on-fall 16 0 on-rise slots");
+  Fresh();
+  Type(": w 90 spend ; ' w event ' w 1 every ' w 1 every");
+  Run(0,10);
+  Type("0 promote 1 promote ' w 1 every ' w 1 every ' w 10 every ' w 10 every ' w 10 every "
+       "' w 10 every");
+  OutputLength = 0;
+  Output[0] = 0;
+  Type("16 1 on-fall");
+  Type("16 0 on-fall");
+  Type("7 stop 16 1 on-fall");
+  Expect("the pins, the processor full"," on-fall processor full\n ok\n ok\n");
+
+  /* Past the bound of the promoted words alone, the budgets well under theirs. */
+  Fresh();
+  Type(": w 95 spend ; : v 900 spend ; ' w event ' w 1 every ' w 1 every ' w 1 every ' w 1 every "
+       "' v 10 every");
+  Run(0,10);
+  Run(1,10);
+  Type("0 promote 1 promote 2 promote 3 promote 4 promote");
+  OutputLength = 0;
+  Output[0] = 0;
+  Type("16 1 on-fall");
+  Type("4 stop 16 1 on-fall");
+  Expect("the pins, the promoted words' bound"," on-fall processor full\n ok\n");
+
+  /* An edge from before is not one: the pins keep them from their start on. */
+  Fresh();
+  Falls = Rises = 0xFF;
+  Type("variable n : w 1 n +! ; ' w event 16 4 on-fall");
+  Run(0,1);
+  Served("an edge from before",0);
+  Edge(4);
+  Served("a falling edge",1);
+  Run(0,2);
+  Served("that edge once",0);
+  Edge(8);
+  Rises |= 4;
+  Run(0,1);
+  Served("another pin, or a rising edge",0);
+  Edge(4);
+  Edge(4);
+  Served("two edges before the run, one run",1);
+  Type("16 12 on-fall");
+  Edge(8);
+  Served("another mask",1);
+  Type("16 8 on-fall");
+  Edge(4);
+  Served("the mask before it replaced",0);
+  Type("16 16 on-rise");
+  Rises = 16;
+  Run(0,1);
+  Served("a rising edge",1);
+  Edge(8);
+  Served("the falling edges still",1);
+  Type("16 0 on-fall");
+  Edge(8);
+  Served("no pin any more",0);
+  Rises = 16;
+  Run(0,1);
+  Served("the rising edges still",1);
+
+  /* An edge in the run: another run. */
+  Type("16 16 on-fall");
+  Edge(16);
+  AtBarrier = FallAndRun;
+  BarrierIn = 2;
+  Served("an edge as its word runs",2);
+
+  /* One pin, two events: both, the first losing nothing as the second is told. */
+  Fresh();
+  Falls = 0;
+  Type(": w ; ' w event ' w event 16 4 on-fall");
+  Falls = 4;
+  Type("17 4 on-fall");
+  Run(0,1);
+  Cases += 1;
+  if (Released[0] != 1) {
+     Failures += 1;
+     printf("FAIL an edge lost for the first event\n");
+  }
+  Serve();
+  Edge(4);
+  Served("one pin, two events",2);
+
+  /* Core 0 looks as core 1 changes a mask: the edge of a pin they still have is kept. */
+  Falls = 4;
+  AtBarrier = One;
+  BarrierIn = 1;
+  Type("17 8 on-fall");
+  Served("a mask as it changes",2);
+  Run(0,1);
+  Served("the edge once",0);
+  /* And the other way round: replaced as core 0 has just taken the edge. */
+  Falls = 8;
+  AtBarrier = Replace;
+  BarrierIn = 1;
+  Run(0,1);
+  Served("a mask replaced as core 0 looks",0);
+  /* Stopped and bound anew there, its sequence read, its pins not yet. */
+  Type("17 8 on-fall");
+  Falls = 8;
+  AtBarrier = Rebind;
+  BarrierIn = 3;
+  Run(0,1);
+  Served("bound anew as core 0 looks",0);
+  /* Told of a pin another has, core 0 on its way to take its edge: both have it. */
+  AtEdges = TellAndFall;
+  Run(0,1);
+  Served("told as core 0 takes the edge",2);
+
+  /* An edge taken is nowhere but on core 0's stack until its event is asked for: no
+  ** restart may come in between. */
+  Edge(4);
+  Serve();
+  Cases += 1;
+  if (!EdgesMasked) {
+     Failures += 1;
+     printf("FAIL the edges taken with the interrupts on\n");
+  }
+
+  /* Stopped, then bound anew: the pins of the word before are not its own. */
+  Type("16 stop 17 stop ' w event");
+  Edge(12);
+  Served("the pins of the word before",0);
+  Type("16 4 on-rise");
+  Edge(4);
+  Served("nor once it has others",0);
+
+  /* A restart of the kernel keeps them. */
+  Type("16 4 on-fall");
+  SlotsRestarted();
+  memset(Released,0,sizeof Released);
+  Edge(4);
+  Served("an edge after a restart",1);
+
+  /* The pins are asked for only while an event has some. */
+  Type("16 stop");
+  EdgesAsked = 0;
+  Run(0,1);
+  Cases += 1;
+  if (EdgesAsked != 0) {
+     Failures += 1;
+     printf("FAIL the pins asked for with no event\n");
+  }
+  Falls = Rises = 0;
+} /* end of Edges */
 #endif
 
 
@@ -961,6 +1159,7 @@ int main(void)
   Stores();
   #ifdef FORTH_EVENTS
      Events();
+     Edges();
   #endif
   printf("%d cases, %d failed\n",Cases,Failures);
   return Failures != 0;

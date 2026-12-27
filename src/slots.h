@@ -10,15 +10,15 @@
 ** or not, and holds a few entries.
 ** A word bound with EVERY is on trial: it runs, its time is measured, and nothing is
 ** promised. PROMOTE admits it, with a worst case drawn from what was measured, if the
-** promoted words, the pool itself and, once a word is bound to an event, the share of the
-** events (EVENT_SHARE) then fit under SLOT_BOUND of the processor. Each run has a budget,
-** its worst case, a tenth of its period on trial or EVENT_BUDGET on an event, which the
-** Forth checks at NEXT: past it the run is cut and counted, and the word runs again at
-** its next release or signal. EVERY, PROMOTE and EVENT refuse what would take the budgets
-** of all the words, the pool and the events past SLOT_ALL, for a word on trial not to
-** delay a promoted one past its deadline. The kernel, as built here, enforces none: what
-** the check does not reach, a word of C, delays the tasks of later deadlines all the
-** same.
+** promoted words, the pool itself and, once a word is bound to an event, the share of
+** the events (EVENT_SHARE), with the look at their pins if they have any, then fit
+** under SLOT_BOUND of the processor. Each run has a budget, its worst case, a tenth of
+** its period on trial or EVENT_BUDGET on an event, which the Forth checks at NEXT: past
+** it the run is cut and counted, and the word runs again at its next release or signal.
+** EVERY, PROMOTE, EVENT, ON-RISE and ON-FALL refuse what would take the budgets of all
+** the words, the pool and the events past SLOT_ALL, for a word on trial not to delay a
+** promoted one past its deadline. The kernel, as built here, enforces none: what the
+** check does not reach, a word of C, delays the tasks of later deadlines all the same.
 **
 ** The console's core alone binds, promotes and stops, through a sequence counter; the
 ** kernel's core alone writes what it measures. A word that fails, its stack empty or
@@ -39,8 +39,14 @@
 #define SLOT_ALL         950000
 /* us a release of an empty slot takes: 6.6 to 7.3 measured on the Pico before the events.
 ** They add nothing measurable: a word of 83 ms, preempted by the 1 ms slot, took no longer
-** with them than without, one bound and asked for later included (Pico, 2026-12-24). */
+** with them than without, one bound and asked for later included (Pico, 2026-12-24).
+** The look at the pins of ON-RISE and ON-FALL comes on top, EDGE_COST. */
 #define SLOT_COST        8
+/* us a look takes, each ms while an event has a pin: on the Pico, 4.4 for one pin and 7.7
+** for all, ON-FALL alone and no edge, and 11 more for one pin with an edge each ms, the
+** kernel's part of the event's runs included; on the Pico 2, 2.3, 7.0 and 6.3 (2026-12-27).
+** All the pins, both edges of each every ms, would take some 23: counted, not measured. */
+#define EDGE_COST        25
 #define SLOT_MIN_RUNS    10                        /* runs measured before a promotion */
 
 /* With FORTH_EVENTS, words run on an event (#65). Each entry past SLOTS is an event-driven
@@ -89,11 +95,12 @@ int SlotsBound(int period);
 void SlotsRestarted(void);
 
 /* SlotsWords: Adds EVERY, PROMOTE, STOP and SLOTS to the dictionary, and with FORTH_EVENTS
-** EVENT, SIGNAL and AFTER, the pool empty. Called by ForthPlatformWords, before the kernel
+** EVENT, SIGNAL, AFTER, ON-RISE and ON-FALL, the pool empty. Called by ForthPlatformWords, before the kernel
 ** runs the slots. */
 void SlotsWords(void);
 
 /* SlotsLoad: What the promoted words, the share of the events once a word is bound to one,
+** the look at the pins once one has any,
 ** and the pool take, in parts per million. */
 uint32_t SlotsLoad(void);
 
