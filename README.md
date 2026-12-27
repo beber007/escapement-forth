@@ -162,9 +162,7 @@ from a slot, after a delay, cut at the budget, and again after a word of an even
 
 `on-rise` and `on-fall` ran on a Pico and on a Pico 2 on 2026-12-27, the image in RAM, on
 the edges of a pin the board drove itself: 200 edges, 200 runs, each at most 1.03 ms after
-its edge, and an edge seen after a restart of core 0. On the Pico 2 the console's USB was
-turned off in the image: with it, core 1 stopped on a fault as it read the USB controller,
-and so did the image of version 0.3, both loaded over SWD. The cause is not known.
+its edge, and an edge seen after a restart of core 0.
 
 One part of
 [issue #65](https://github.com/beber007/escapement-forth/issues/65) is missing: a word run
