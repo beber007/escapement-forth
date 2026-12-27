@@ -29,6 +29,10 @@
 #define WATCHDOG_ENABLE   (1u << 30)
 #define RESETS_CLR        *((volatile UINT32 *)(CHIP_RESETS + 0x3000))
 #define RESETS_DONE       *((volatile UINT32 *)(CHIP_RESETS + 0x08))
+#ifdef RP2350
+   #define ACCESSCTRL_CFGRESET *((volatile UINT32 *)0x40060008)
+   #define ACCESSCTRL_RESET    0xACCE0001u   /* its password, then the bit */
+#endif
 #define TIMER_DBGPAUSE    *((volatile UINT32 *)(CHIP_TIMER + 0x2C))
 
 volatile uint32_t Overruns FORTH_KEEP;
@@ -95,6 +99,12 @@ int main(void)
      /* A firmware in the flash may have armed the watchdog, which the debugger's hold on
      ** core 1 paused: core 1 runs from here on. */
      WATCHDOG_CTRL_CLR = WATCHDOG_ENABLE;
+     #ifdef RP2350
+        /* BOOTSEL closes the USB to core 1, and an image then loaded over SWD does not go
+        ** through the bootrom, which opens it again: core 1 faulted at its first read of the
+        ** USB (Pico 2, 2026-12-27). */
+        ACCESSCTRL_CFGRESET = ACCESSCTRL_RESET;
+     #endif
      #ifdef PICO_W
         RadioClear();
      #endif
