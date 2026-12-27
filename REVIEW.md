@@ -3,7 +3,7 @@
 The reviews of this repository follow the plugin
 [`review-method`](https://github.com/beber007/review-method), at the commit that
 `.claude/settings.json` pins. `CLAUDE.md` brings this file in, so that `/code-review`
-reads it. The first four sections are for each review. The last three are for the
+reads it. The first four sections are for each review. The last four are for the
 plugin.
 
 ## What Important means here
@@ -76,3 +76,8 @@ A review runs no tool that reaches a board.
   JavaScript engine in `JS` and `JS_ARGS` (`JS=.../jsc JS_ARGS=--`). `make -C web page`
   takes Chrome's path in `CHROME`, on a Mac:
   `CHROME="/Applications/Google Chrome.app/Contents/MacOS/Google Chrome"`.
+
+## Other reviewers
+
+- `mistral`: `python3 ~/atelier/outils/relire.py --commits RANGE`. It is on the
+  maintainer's machines only: elsewhere, go on without it.
