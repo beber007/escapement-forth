@@ -998,6 +998,56 @@ function i2cChecks() {
 }
 i2cChecks();
 
+// examples/sht4x-after.fs: each measure read by the events that after asks for. Then the
+// sensor gone, its address changed: counted, nothing more read, and measures again once back.
+function afterChecks() {
+  if (STEP !== 0)
+    return;
+  boot();
+  forth.web_init();
+  take();
+  paste(dir + "../examples/i2c.fs");
+  const pasted = paste(dir + "../examples/sht4x-after.fs");
+  check("sht4x-after: its events in the slots it names", /slot 16[^]*slot 17/.test(pasted), pasted);
+  const printed = idle(3500);
+  check("  the temperature and the humidity printed", /2[0-2]\.\d\dC  5[0-5]\.\d\d%  0 bad/.test(printed), printed);
+  const read = () => line("good @ . bad @ .").out.split(" ").map(Number);
+  const [good, bad] = read(), s = view().slots;
+  check("  one run of each event a measure", good >= 2 && bad === 0 &&
+        s[16].runs - good <= 1 && s[17].runs === good && s[16].over + s[17].over === 0, [good, bad, s[16], s[17]]);
+  line("$45 bus i2c-to");
+  idle(2500);
+  const [good2, bad2] = read(), taken = view().slots[17].runs;
+  check("  no sensor: counted bad, nothing read", bad2 >= 2 && good2 - good <= 1 && taken - good2 <= 1, [good2, bad2, taken]);
+  line("$44 bus i2c-to");
+  idle(2500);
+  check("  read again once it is back", read()[0] >= good2 + 2, read());
+  // Two bytes of a measure read and left there, as by a take cut at its budget.
+  line("12 stop");
+  idle(100);
+  line("$2FD bus data !");
+  idle(100);
+  line("$100 bus data ! $300 bus data !");
+  idle(20);
+  const left = line("received .").out, [good3, bad3] = read();
+  line("' ask 1000 every");
+  idle(2500);
+  const [good4, bad4] = read();
+  check("  the bytes a run cut short left are dropped", left === "2  ok\n" && good4 >= good3 + 2 && bad4 === bad3,
+        [left, good3, bad3, good4, bad4]);
+  // An abort with no i2c-to after it, which would clear it: a read with no measure asked.
+  line("12 stop");
+  idle(100);
+  line("$300 bus data !");
+  idle(20);
+  const aborted = line("bus aborted? .").out, good5 = read()[0];
+  line("' ask 1000 every");
+  idle(3000);
+  // The first measure is lost to the abort, and a third may not end in time.
+  check("  measures again after an abort", aborted === "-1  ok\n" && read()[0] > good5, [aborted, good5, read()]);
+}
+afterChecks();
+
 // The display at $3C: examples/hub.fs and oled.fs on I2C1, the text read back from the
 // pixels with oled.fs's font, as the page draws them. On the clock to the us only: some
 // 10 s, the worker let run every 30 ms.

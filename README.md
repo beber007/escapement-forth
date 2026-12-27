@@ -45,7 +45,7 @@ This is a prototype: step 3 of [Escapement's issue #40](https://github.com/beber
 | | |
 |---|---|
 | Pico image | 33,464 bytes of code and constants (Forth, slots, console, kernel), and 104,656 bytes of RAM reserved at build time, 94,208 of them for the dictionary. GCC 16.2, 2026-12-24 |
-| Slots' own cost | 8 µs charged to each release, against 6.6 to 7.3 µs measured on the Pico ([issue #40](https://github.com/beber007/escapement/issues/40), step 1), before the words run on an event: what these add to the 1 ms task is not measured yet |
+| Slots' own cost | 8 µs charged to each release, against 6.6 to 7.3 µs measured on the Pico ([issue #40](https://github.com/beber007/escapement/issues/40), step 1), before the words run on an event. These add nothing measurable (Pico, 2026-12-24), but for the look at their pins, counted apart ([On an event](#on-an-event)) |
 | Budget check | About 13 % at most, on an empty `do loop`: 1,000 turns took 466 µs at the console and 529 µs in a slot (Pico W, 2026-10-24; the two cores' work was not quite the same) |
 | Restart of core 0 | 3 to 4 ms for core 1 to notice that core 0 is stuck and restart it, keeping the dictionary, the slots and the console; 5 ms more if interrupts are masked or the core faulted |
 
@@ -156,9 +156,15 @@ A word can also run on an event instead of a period:
   kernel has it at once. The word then runs when its deadline comes first, and not before
   the deadline of its last run.
 
+`examples/sht4x-after.fs` reads a sensor this way: it asks for a measure, and `after` runs
+the word that reads it once it is ready. On 2026-12-27, the images in RAM, it ran on a Pico 2
+with an SHT4x: `take`, its longest word on an event, took 151 µs at most. On a Pico, with no
+sensor, `take` took 308 µs at most on bytes made up.
+
 The events ran on a Pico on 2026-12-24, the image in RAM: signaled from the console and
 from a slot, after a delay, cut at the budget, and again after a word of an event had core
-0 restarted. On a Pico 2 only events asked for by a pin have run. On a Pico W, none yet.
+0 restarted. On a Pico 2, events asked for by a pin and with `after` have run. On a Pico W,
+none yet.
 
 `on-rise` and `on-fall` ran on a Pico and on a Pico 2 on 2026-12-27, the image in RAM, on
 the edges of a pin the board drove itself: 200 edges, 200 runs, each at most 1.03 ms after
@@ -255,7 +261,7 @@ slot against its budget. The times are the browser's, not the Pico's. The browse
 pauses are left out.
 
 The web page also simulates the RP2040's two I2C controllers. On each port, a SHT41 sensor
-answers at `$44`, an ADXL345 at `$53` and a display at `$3C`. The five I2C files of
+answers at `$44`, an ADXL345 at `$53` and a display at `$3C`. The I2C files of
 `examples/` run there as on a Pico. The bus times were measured on a Pico. Once something
 is sent to a display, the web page draws it under the pins. Paste `i2c.fs`, `hub.fs` and `oled.fs`: the
 display of I2C1 shows what the two sensors measure. The web page reads and writes these registers a cell at a time only. A
