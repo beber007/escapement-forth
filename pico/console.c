@@ -60,6 +60,11 @@
 #define RESETS_RESET_DONE    *((volatile UINT32 *)(CHIP_RESETS + 0x08))
 #define RESETS_UART0_BIT     CHIP_RESET_UART0
 #define RESETS_IO_BANK0_BIT  CHIP_RESET_IO_BANK0
+/* Four bits a pin: its level low, high, its falling edge, its rising one. The edges stay
+** until a one is written to them, whether the interrupt is enabled or not. */
+#define GPIO_INTR(n)         *((volatile UINT32 *)(CHIP_GPIO_INTR + 4 * (n)))
+#define GPIO_FELL            (1u << 2)
+#define GPIO_ROSE            (1u << 3)
 #define IO_BANK0_CTRL(p)     *((volatile UINT32 *)(CHIP_IO_BANK0 + 0x04 + 8 * (p)))
 #ifdef RP2350
    #define RESETS_NEEDED     (RESETS_UART0_BIT | RESETS_IO_BANK0_BIT | CHIP_RESET_PADS)
@@ -618,6 +623,33 @@ static void POutput(Context *c, const Word *w)
 static void PHigh(Context *c, const Word *w) { (void)w; FORTH_NEED(c,1); SIO_GPIO_OUT_SET = Pins(c); }
 static void PLow(Context *c, const Word *w) { (void)w; FORTH_NEED(c,1); SIO_GPIO_OUT_CLR = Pins(c); }
 static void PToggle(Context *c, const Word *w) { (void)w; FORTH_NEED(c,1); SIO_GPIO_OUT_XOR = Pins(c); }
+
+void ForthEdges(uint32_t *rises, uint32_t *falls)
+{
+  UINT32 rose = 0, fell = 0, n, p;
+  for (n = 0; n < 4; n += 1) {
+     UINT32 up = *rises & FREE_PINS & (0xFFu << (8 * n));
+     UINT32 down = *falls & FREE_PINS & (0xFFu << (8 * n)), seen, taken = 0;
+     if ((up | down) == 0)
+        continue;
+     seen = GPIO_INTR(n);
+     for (p = 0; p < 8; p += 1) {
+        UINT32 pin = 1u << (8 * n + p);
+        if ((up & pin) && (seen & (GPIO_ROSE << (4 * p)))) {
+           rose |= pin;
+           taken |= GPIO_ROSE << (4 * p);
+        }
+        if ((down & pin) && (seen & (GPIO_FELL << (4 * p)))) {
+           fell |= pin;
+           taken |= GPIO_FELL << (4 * p);
+        }
+     }
+     if (taken != 0)
+        GPIO_INTR(n) = taken;   /* those alone: the other core may take others */
+  }
+  *rises = rose;
+  *falls = fell;
+} /* end of ForthEdges */
 
 static void PPins(Context *c, const Word *w)
 {

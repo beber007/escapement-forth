@@ -17,6 +17,7 @@
    #define CHIP_TIMER_INTF     (CHIP_TIMER + 0x44)
    #define CHIP_WATCHDOG       0x400D8000
    #define CHIP_IO_BANK0       0x40028000
+   #define CHIP_GPIO_INTR      (CHIP_IO_BANK0 + 0x230)
    #define CHIP_PADS_BANK0     0x40038000
    #define CHIP_UART0          0x40070000
    #define CHIP_PLL_USB        0x40058000
@@ -46,6 +47,7 @@
    #define CHIP_TIMER_INTF     (CHIP_TIMER + 0x3C)
    #define CHIP_WATCHDOG       0x40058000
    #define CHIP_IO_BANK0       0x40014000
+   #define CHIP_GPIO_INTR      (CHIP_IO_BANK0 + 0xF0)
    #define CHIP_PADS_BANK0     0x4001C000
    #define CHIP_UART0          0x40034000
    #define CHIP_PLL_USB        0x4002C000

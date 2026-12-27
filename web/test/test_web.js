@@ -628,6 +628,22 @@ line("17 signal");
 idle(60);
 check("  cut at its budget", view().slots[17].over === 1 && view().slots[17].budget === 500 &&
       trace().some((x) => x.period === 4 && x.kind === 2 && x.over === 1), view().slots[17]);
+// On an edge of a pin, which HIGH, LOW and TOGGLE make: the edge asked for alone, once.
+line("4 low  16 4 on-rise");
+before = pressed();
+line("4 high");
+idle(60);
+check("  on the rising edge of a pin", pressed() === before + 1, [before, pressed()]);
+line("4 high  4 low  8 toggle");
+idle(60);
+check("  not on its falling edge, nor another pin's", pressed() === before + 1, [before, pressed()]);
+line("16 0 on-rise  16 4 on-fall  4 toggle");
+idle(60);
+check("  nor on the rising one any more", pressed() === before + 1, [before, pressed()]);
+line("4 toggle");
+idle(60);
+check("  but on the falling one", pressed() === before + 2, [before, pressed()]);
+line("16 0 on-fall");
 before = pressed();
 line("16 50 after 16 stop");
 idle(150);

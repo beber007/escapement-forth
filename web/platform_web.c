@@ -33,6 +33,7 @@ __attribute__((import_module("env"), import_name("web_write")))
 static char Output[4096];
 static int OutputLength;
 static uint32_t Pins, Overruns, PinsSent;
+static uint32_t Rises, Falls;      /* the edges of the pins, until ForthEdges takes them */
 static uint32_t LineStart, LastFlush;
 static unsigned Broken;
 static char Line[FORTH_LINE + 1];
@@ -237,12 +238,32 @@ void ForthUnmask(uint32_t mask)
      WebKernelSync(Wall());
 } /* end of ForthUnmask */
 
+/* SetPins: The pins, and the edges they make: all outputs, a word alone moves them. */
+static void SetPins(uint32_t pins)
+{
+  uint32_t mask = ForthMask();
+  Rises |= pins & ~Pins;
+  Falls |= Pins & ~pins;
+  Pins = pins;
+  ForthUnmask(mask);
+} /* end of SetPins */
+
+void ForthEdges(uint32_t *rises, uint32_t *falls)
+{
+  uint32_t mask = ForthMask();
+  *rises &= Rises;
+  *falls &= Falls;
+  Rises &= ~*rises;
+  Falls &= ~*falls;
+  ForthUnmask(mask);
+} /* end of ForthEdges */
+
 /* OUTPUT HIGH LOW TOGGLE ( mask -- ), PINS ( -- mask ): The board's words, on pins the
 ** page draws; all are outputs. */
 static void POutput(Context *c, const Word *w) { (void)w; FORTH_NEED(c,1); (void)FORTH_POP(c); }
-static void PHigh(Context *c, const Word *w) { (void)w; FORTH_NEED(c,1); Pins |= (uint32_t)FORTH_POP(c) & WEB_PINS; }
-static void PLow(Context *c, const Word *w) { (void)w; FORTH_NEED(c,1); Pins &= ~((uint32_t)FORTH_POP(c) & WEB_PINS); }
-static void PToggle(Context *c, const Word *w) { (void)w; FORTH_NEED(c,1); Pins ^= (uint32_t)FORTH_POP(c) & WEB_PINS; }
+static void PHigh(Context *c, const Word *w) { (void)w; FORTH_NEED(c,1); SetPins(Pins | ((uint32_t)FORTH_POP(c) & WEB_PINS)); }
+static void PLow(Context *c, const Word *w) { (void)w; FORTH_NEED(c,1); SetPins(Pins & ~((uint32_t)FORTH_POP(c) & WEB_PINS)); }
+static void PToggle(Context *c, const Word *w) { (void)w; FORTH_NEED(c,1); SetPins(Pins ^ ((uint32_t)FORTH_POP(c) & WEB_PINS)); }
 
 static void PPins(Context *c, const Word *w)
 {

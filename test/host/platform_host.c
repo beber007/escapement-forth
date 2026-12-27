@@ -75,6 +75,24 @@ void ForthRelease(int event)
                               "released unmasked ");
   Released[event] += 1;
 } /* end of ForthRelease */
+
+uint32_t Rises, Falls;
+int EdgesAsked, EdgesMasked;
+void (*AtEdges)(void);
+
+void ForthEdges(uint32_t *rises, uint32_t *falls)
+{
+  void (*at)(void) = AtEdges;
+  AtEdges = NULL;
+  if (at != NULL)
+     at();
+  EdgesAsked += 1;
+  EdgesMasked = Masked;
+  *rises &= Rises;
+  *falls &= Falls;
+  Rises &= ~*rises;
+  Falls &= ~*falls;
+} /* end of ForthEdges */
 #endif
 
 uint32_t ForthMask(void)

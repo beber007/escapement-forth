@@ -97,7 +97,7 @@ case becomes the longest run measured, plus a quarter, plus 1 µs. The promotion
 if all promoted words, plus the slots' own cost, would take more than 70 % of the
 processor. That cost is 8 µs per release (6.6 to 7.3 µs measured on the Pico, issue #40
 step 1, before the events). Once a word is bound to an [event](#on-an-event), the events'
-share, 10.2 %, counts in it too.
+share, 10.2 %, counts in it too, and 2.5 % more once an event has a pin.
 
 Words on trial count too. Each one takes its budget, a tenth of its period. All the
 budgets, plus the slots' own cost, must fit in 95 % of the processor. Past that, `every`
@@ -119,6 +119,7 @@ A word can also run on an event instead of a period:
 ' press event        \ slot 16, run only when asked for
 16 signal            \ asks for a run now, from the console or from another word
 16 200 after         \ runs it in 200 ms
+16 1 15 lshift on-fall   \ runs it when GP15 falls (on-rise: when it rises)
 16 stop
 ```
 
@@ -137,6 +138,17 @@ A word can also run on an event instead of a period:
   `not on trial`.
 - Several signals before the word runs make one run. A second `after` replaces the first,
   if both come from the console, or both from slots.
+- `on-rise` and `on-fall` take a slot and a mask of pins, at the console only. A new mask
+  replaces the one before for that edge, and `0` removes it. `stop` removes both. The chip
+  keeps the edges, even of a pulse too short for `pins` to see, and the 1 ms task looks at
+  them at each release: the signal waits for that, and the edges in between make one run.
+  No interrupt is used, so a pin that bounces cannot flood the processor. This look counts
+  for 25 µs each ms, 2.5 % of the processor, while an event has a pin: `on-rise` and
+  `on-fall` say `processor full` if it does not fit. It took 4.4 µs on the Pico with one
+  pin and 7.7 with all, `on-fall` alone and no edge coming (2026-12-27). A button may still
+  run the word more than once as it bounces, and needs a pull resistor: these words set
+  none. On the web page all pins are outputs, and only `high`, `low` and `toggle` make
+  edges.
 - A run cut at its budget is not run again by itself: the word waits for the next signal.
 - Once the slot is stopped, `signal` and `after` on it fail with `bad argument`. A word of
   another slot that calls them then stops on that error, even promoted.
@@ -146,12 +158,21 @@ A word can also run on an event instead of a period:
 
 The events ran on a Pico on 2026-12-24, the image in RAM: signaled from the console and
 from a slot, after a delay, cut at the budget, and again after a word of an event had core
-0 restarted. They have not run on a Pico 2 nor on a Pico W yet.
+0 restarted. On a Pico 2 only events asked for by a pin have run. On a Pico W, none yet.
+
+`on-rise` and `on-fall` ran on a Pico and on a Pico 2 on 2026-12-27, the image in RAM, on
+the edges of a pin the board drove itself: 200 edges, 200 runs, each at most 1.03 ms after
+its edge, and an edge seen after a restart of core 0. On the Pico 2 the console's USB was
+turned off in the image: with it, core 1 stopped on a fault as it read the USB controller,
+and so did the image of version 0.3, both loaded over SWD. The cause is not known.
+
+One part of
+[issue #65](https://github.com/beber007/escapement-forth/issues/65) is missing: a word run
+by the I2C.
 
 On [escapement-core](https://github.com/beber007/escapement-core)'s SoC the events run in
-its M-mode build only, and ran on its FPGA board on 2026-12-25. One part of
-[issue #65](https://github.com/beber007/escapement-forth/issues/65) is missing: a word run
-by the I2C or by an edge of a pin.
+its M-mode build only, and ran on its FPGA board on 2026-12-25. `on-rise` and `on-fall`
+are not there yet.
 
 ### The budget
 

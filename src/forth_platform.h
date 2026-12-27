@@ -66,6 +66,12 @@ void ForthUnmask(uint32_t mask);
 ** calls EventsRun once. Called on the kernel's core alone, its interrupts held, and not
 ** again for that entry before EventsRun: the console's requests wait for the 1 ms slot. */
 void ForthRelease(int event);
+
+/* ForthEdges: Which of the pins of *rises rose, and of *falls fell, since they were last
+** asked for, given in their place and forgotten. The pins keep their edges whether one
+** asks or not. Called from either core, on both at once too: none is lost, but
+** both may then be given the same edge. */
+void ForthEdges(uint32_t *rises, uint32_t *falls);
 #endif
 
 /* ForthPlatformWords: Adds the words of the platform, the pins of the board, to the
