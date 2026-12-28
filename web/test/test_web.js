@@ -166,7 +166,7 @@ if (typeof clearTimeout === "undefined") {
   };
   globalThis.clearTimeout = (id) => { cancelled.add(id); };
 }
-const V = Function(text(args[3]) + " return { boardLink, bluetoothLink, boardAsking, UART_SERVICE, boardFrame, boardTour, boardTrace, timeline, resolve, pending, abandon, answered, pasteLines, full, grainOf, coarse, time, share, count, rowNames, hit, span, WINDOWS, ZOOM };")();
+const V = Function(text(args[3]) + " return { boardLink, bluetoothLink, boardAsking, UART_SERVICE, boardFrame, boardTour, boardTrace, timeline, resolve, pending, abandon, answered, pasteLines, numbered, failedLine, full, grainOf, coarse, time, share, count, rowNames, hit, span, WINDOWS, ZOOM };")();
 
 forth.web_init();
 take();
@@ -793,6 +793,13 @@ check("a line that goes on a definition, answered", V.answered(" compiled\n"), "
   const gap = V.pasteLines("a\n\n" + "x".repeat(200), 127);
   check("a line past the limit is named as pasted, the empty ones counted", gap.tooLong === 3, gap.tooLong);
   check("a line just at the limit passes", V.pasteLines("x".repeat(127) + "\ny", 127).tooLong === 0, "");
+  // The editor's lines: a paste's, each with its number in the text.
+  const n = V.numbered(": a\r\n\n\t1 ;\n \nlast", 1, 127);
+  check("the editor's lines keep their numbers past the empty ones",
+        n.tooLong === 0 && n.lines.map((l) => l.at + l.line).join() === "1: a,3 1 ;,5last", n);
+  check("  counted from where a selection starts", V.numbered("a\n\nb", 7, 127).lines.map((l) => l.at).join() === "7,9", "");
+  const far = V.numbered("a\n\n" + "x".repeat(128) + "\nb", 7, 127);
+  check("  the one past the limit named so, and none given", far.tooLong === 9 && far.lines.length === 0, far);
   const q = [{ line: "1", tour: false, paste: true }, { line: "2", tour: false }, { line: "3", tour: true }];
   V.abandon(q, "paste");
   check("a failed paste leaves out its own lines only", q.length === 2 && q[0].line === "2" && q[1].line === "3", q);
@@ -809,6 +816,88 @@ check("a line that goes on a definition, answered", V.answered(" compiled\n"), "
   check("then after ok", sent[2] === "nope", sent);
   b.text("nope ?\n"); b.slots([]);
   check("a line that failed stops the paste and says so", sent.length === 3 && printed.includes("STOPPED") && !b.busy(), [sent, printed]);
+  // The editor's: told of each line that ended, and of the one that failed with its answer.
+  const told = [];
+  const ed = V.boardTour({ send: () => {}, askSlots: () => {}, print: () => {}, line: () => {}, done: () => {},
+                           ended: (at) => told.push(at.line), stopped: (at, said) => told.push(at && at.line, said) });
+  for (const [k, l] of ["1", "nope", "2"].entries())
+    ed.add(l, false, false, true, { line: 3 + k });
+  ed.text("1 ok\n"); ed.slots([]);
+  ed.text("nope ?\n"); ed.slots([]);
+  check("a line of the editor that failed says which, and what was answered", told.join("|") === "3|4| ?\n" && !ed.busy(), told);
+  told.length = 0;
+  ed.add("1", false, false, true, { line: 1 });
+  ed.interrupt();
+  ed.text("1 interrupted\n"); ed.slots([]);
+  check("  Ctrl-C stops them, of no line's failure", told[0] === undefined && !told.includes("1 interrupted\n"), told);
+  // Two runs at once, a console's paste and the editor's: the failure of one leaves the other.
+  const both = [], bothTold = [], one = {}, two = {};
+  const pair = V.boardTour({ send: (l) => both.push(l), askSlots: () => {}, print: () => {}, line: () => {}, done: () => {},
+                             ended: () => {}, stopped: (at, said) => bothTold.push(at, said) });
+  pair.add("nope", false, false, one);
+  pair.add("left", false, false, one);
+  pair.add("kept", false, false, two, { line: 1 });
+  pair.text("nope ?\n"); pair.slots([]);
+  check("a paste that failed keeps the lines of another", both.join() === "nope,kept" && bothTold[1] === " ?\n", [both, bothTold]);
+  // A line typed on a board has its own answer: it is not the next one's.
+  const aloneTold = [];
+  let aloneAsks = 0;
+  const alone = V.boardTour({ send: () => {}, askSlots: () => { aloneAsks += 1; }, print: () => {}, line: () => {}, done: () => {},
+                              ended: (at) => aloneTold.push(at.line), stopped: (at, said, typed) => aloneTold.push(at ? "failed " + at.line : typed) });
+  alone.add("1500 ms", false, false, false);
+  alone.add("nosuch", false, false, one, { line: 1 });
+  alone.text("1500 ms ok\n"); alone.slots([]);
+  alone.text("nosuch ?\n"); alone.slots([]);
+  check("a line typed before the editor's does not answer for it", aloneTold.join() === "failed 1", aloneTold);
+  alone.add("1500 ms", false, false, false);
+  const before = aloneAsks;
+  alone.interrupt();
+  check("  Ctrl-C asks its slots again, no paste to tell of", aloneAsks === before + 1 && aloneTold.length === 1, [aloneAsks, aloneTold]);
+  alone.text("1500 ms interrupted\n"); alone.slots([]);
+  alone.add("1", false, false, one);
+  alone.interrupt();
+  check("  a console's paste told apart from the editor's lines", aloneTold[1] === true, aloneTold);
+  check("  the answer of a line that failed, not what a slot printed after",
+        V.failedLine("9 nosuch  nosuch ?\ntick\n") === "9 nosuch  nosuch ?" && V.failedLine("1\n x thrown -7\n5\n") === "x thrown -7" &&
+        V.failedLine("a\nb\n") === "b", "");
+  // A line, or what it asks, lost on the way: asked again after a while, once and then less
+  // often; what comes back late for a line ends no other.
+  const lost = [], lostTold = [];
+  let lostAsks = 0;
+  const gone = V.boardTour({ send: (l) => lost.push(l), askSlots: () => { lostAsks += 1; }, print: () => {}, line: () => {}, done: () => {},
+                             ended: (at) => lostTold.push("ended " + at.line), stopped: (at, said) => lostTold.push("failed " + at.line + said) });
+  const ticks = (count) => { for (let k = 0; k < count; k += 1) gone.tick(); };
+  gone.tick();
+  check("nothing under way, nothing asked again", lostAsks === 0, lostAsks);
+  gone.add("1", false, false, one, { line: 1 });
+  gone.add("2", false, false, one, { line: 2 });
+  gone.add("3", false, false, one, { line: 3 });
+  ticks(99);
+  check("a line's slots not asked again too soon", lostAsks === 1, lostAsks);
+  ticks(1);
+  check("  asked again then, and less often", lostAsks === 2 && (ticks(150), lostAsks === 2) && (ticks(50), lostAsks === 3), lostAsks);
+  gone.text("1 1 ok\n"); gone.slots([]);
+  check("  the first answer ends the line", lost.join() === "1,2" && lostTold.join() === "ended 1", [lost, lostTold]);
+  gone.text("tick\n"); gone.slots([]); gone.slots([]);
+  check("  the others end no other line, a slot printing or not", lost.length === 2 && lostTold.length === 1, [lost, lostTold]);
+  gone.text("2  ok\n"); gone.slots([]);
+  check("  which ends at its own", lost.join() === "1,2,3" && lostTold[1] === "ended 2", [lost, lostTold]);
+  gone.slots([]);
+  check("a line lost whole still waits", gone.busy(), "");
+  ticks(100); gone.slots([]);
+  check("  and is said lost by an answer asked for long after it", !gone.busy() && lostTold[2] === "failed 3", lostTold);
+  gone.add("4", false, false, false);
+  gone.interrupt(); gone.slots([]);
+  check("  or after a Ctrl-C", !gone.busy(), "");
+  // Asked by the page before the line, the slots may come after it, and after what one printed.
+  const early = [];
+  const poll = V.boardTour({ send: () => {}, askSlots: () => {}, print: () => {}, line: () => {}, done: () => {},
+                             ended: (at) => early.push("ended " + at.line), stopped: (at, said) => early.push("failed " + at.line + said) });
+  poll.add("1", false, false, one, { line: 1 });
+  poll.text("tick\n"); poll.slots([]);
+  check("slots asked before a line do not end it, a slot printing", poll.busy() && early.length === 0, early);
+  poll.text("1  ok\n"); poll.slots([]);
+  check("  its own do", !poll.busy() && early.join() === "ended 1", early);
   // A failed paste says nothing of a tour step that came during it, which still runs, and the
   // other way round.
   const ran = [], ends = [];
@@ -1309,7 +1398,7 @@ async function boardLinkChecks() {
   tour.slots(held);
   check("a slot read from what came back", typed[2] === "200 ms 4 promote", typed);
   tour.add("not sent", true, false);
-  tour.text("200 ms 4 promote nope\n");
+  tour.text("200 ms 4 promote  promote bad argument\n");
   tour.slots(held);
   check("a failure drops the rest", typed.length === 3 && ends[ends.length - 1] === true && !tour.busy(), ends);
   // What a slot prints comes before the line's end, its lines too.
