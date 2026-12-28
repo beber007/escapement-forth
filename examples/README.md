@@ -12,7 +12,7 @@ Paste `i2c.fs` into the web page's console, once. Without a board, the web page 
 |---|---|---|
 | `i2c.fs` | Bus set-up, and `i2c-scan`, which prints the addresses that answer on a port: `0 i2c-scan` | |
 | `sht4x.fs` | SHT40 or SHT41: temperature and humidity, once a second. Port I2C1 | `$44` |
-| `sht4x-after.fs` | The same sensor, read on [events](../README.md#on-an-event): the measure asked once a second, then read 10 ms later with `after`. Instead of `sht4x.fs`, no other event bound. Port I2C1 | `$44` |
+| `sht4x-after.fs` | The same sensor, read on [events](../docs/how-it-works.md#on-an-event): the measure asked once a second, then read 10 ms later with `after`. Instead of `sht4x.fs`, no other event bound. Port I2C1 | `$44` |
 | `adxl345.fs` | ADXL345: acceleration in mg, read every 10 ms, shown once a second. Port I2C0 | `$53` |
 | `hub.fs` | The SHT4x, the ADXL345 and a display on one port, through a Grove I2C Hub. One word serves the bus, one exchange every 10 ms. Port I2C1 | `$44`, `$53` |
 | `oled.fs` | Grove OLED Display 0.96" (SSD1315), on the bus of `hub.fs`: the temperature, the humidity and the acceleration, 8 lines of 21 characters. Paste `hub.fs` first | `$3C` |
