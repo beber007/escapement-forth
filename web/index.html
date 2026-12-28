@@ -650,9 +650,9 @@
           unnamed: "untitled.fs", example: "Examples…",
           sending: (n, of) => "Sending: line " + n + " of " + of + "…",
           allSent: (n) => n + (n === 1 ? " line sent." : " lines sent."), nothing: "There is no line to send.",
-          sendStopped: "Stopped. The lines left were not sent.",
+          sendStopped: "Stopped. Any line not sent yet was left out.",
           stopping: "Stopping…",
-          programStopped: (cut) => "Stopped: every slot is free." + (cut ? " The lines left were not sent." : ""),
+          programStopped: (cut) => "Stopped: every slot is free." + (cut ? " Any line not sent yet was left out." : ""),
           stoppedBound: "Stopped, but a slot holds a word.",
           notUtf8: "This file is not in UTF-8: it is not opened.",
           sendLost: (n) => "Line " + n + ": the board did not answer. The lines after it were not sent.",
@@ -697,9 +697,9 @@
           unnamed: "sans-titre.fs", example: "Exemples…",
           sending: (n, of) => "Envoi : ligne " + n + " sur " + of + "…",
           allSent: (n) => n + (n < 2 ? " ligne envoyée." : " lignes envoyées."), nothing: "Il n'y a aucune ligne à envoyer.",
-          sendStopped: "Arrêté. Les lignes restantes n'ont pas été envoyées.",
+          sendStopped: "Arrêté. Toute ligne pas encore envoyée a été abandonnée.",
           stopping: "Arrêt en cours…",
-          programStopped: (cut) => "Arrêté : toutes les cases sont libres." + (cut ? " Les lignes restantes n'ont pas été envoyées." : ""),
+          programStopped: (cut) => "Arrêté : toutes les cases sont libres." + (cut ? " Toute ligne pas encore envoyée a été abandonnée." : ""),
           stoppedBound: "Arrêté, mais une case contient un mot.",
           notUtf8: "Ce fichier n'est pas en UTF-8 : il n'est pas ouvert.",
           sendLost: (n) => "Ligne " + n + " : la carte n'a pas répondu. Les lignes suivantes n'ont pas été envoyées.",
@@ -1578,7 +1578,9 @@
             editorFailed(at, said);
           else if (said === undefined && sending !== null)   // a Ctrl-C
             editorStopped();
-          if (!at && (said !== undefined || typed))
+          if (typed === "typed")
+            print(T[lang].sendStopped + "\n", "note");
+          else if (!at && (said !== undefined || typed))
             print(T[lang].pasteStopped + "\n", "note");
         } });
       // A board's pins are inputs until told; the tour's LEDs need no line on the page's Forth.
@@ -2054,12 +2056,14 @@
     const run = { cut: sending !== null, sent: false };
     if (link !== null) {   // the word that runs is stopped too
       link.interrupt();
-      boardLines.interrupt();
+      boardLines.interrupt(true);
     }
     else {
-      if (queue.some((item) => item.paste && !item.at) || (busy && sentPaste && sentAt === null))
+      const gone = leave(queue, true).filter((item) => !item.at);
+      if (gone.some((item) => item.paste) || (busy && sentPaste && sentAt === null))
         print(T[lang].pasteStopped + "\n", "note");
-      abandon(queue, "paste");
+      else if (gone.length > 0)
+        print(T[lang].sendStopped + "\n", "note");
       sentPaste = false;   // its failure would stop what is sent next
     }
     editorEnded();

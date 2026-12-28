@@ -321,7 +321,7 @@ perl -0pi -e 's{<head>}{<head>
                     examples.dispatchEvent(new Event("change"));
                     click("send-all");
                     await ended();
-                    shown.examples.push([name, bad, said()]);
+                    shown.examples.push([name, bad, said() === T[lang].allSent(numbered(code.value, 1, LINE).lines.length)]);
                   }
                   // Sent, a program runs on its tasks: Stop is for them too, a definition left
                   // open or not; it says so once they are free.
@@ -444,6 +444,15 @@ perl -0pi -e 's{<head>}{<head>
                   click("send-stop");
                   await wait(1200);
                   shown.board.push(slot, wrote.includes(STOP_ALL), said() === T[lang].programStopped(true));
+                  // A line typed that waits is left out by Stop, which its loop would hold.
+                  slot = "8 1 0 0 0 0 100 w" + nl;
+                  await wait(700);
+                  send("2000 ms");
+                  send("9000 ms");
+                  click("send-stop");
+                  await wait(1200);
+                  shown.board.push(wrote.includes("9000 ms"), said() === T[lang].programStopped(false));
+                  slot = "";
                   // The request after a line lost: the line typed next goes all the same.
                   asks.drop = 1;
                   send("31 .");
@@ -549,13 +558,13 @@ print(urllib.parse.unquote(m.group(1)) if m else "{}")' "$work/server.log")
   elif ! check 's["editor"][:2] == ["mine.fs", 4] and "nosuchedited" in s["editor"][2] and s["editor"][3:] == [True, True, False, 0, "mine.fs •", True, False, "mine.fs", None, True, True]'; then
     echo "FAILED  $lang: the editor: a file sent, its line that fails, a line alone, a Stop: $shown"
     failed=1
-  elif ! check 'len(s["examples"]) == 4 and all(e[1] == 0 for e in s["examples"])'; then
+  elif ! check 'len(s["examples"]) == 4 and all(e[1:] == [0, True] for e in s["examples"])'; then
     echo "FAILED  $lang: an example of the editor's menu stopped: $shown"
     failed=1
   elif ! check 's["stop"] == [1, False, False, 0, True, False, True, True, 0, True, True, True, True, True, True, True]'; then
     echo "FAILED  $lang: the editor's Stop, a program running: $shown"
     failed=1
-  elif ! check 's["board"] == [True, 1, True, "9 nosuch", None, True, False, "", True, True, "32 ."]'; then
+  elif ! check 's["board"] == [True, 1, True, "9 nosuch", None, True, False, "", True, True, False, True, "32 ."]'; then
     echo "FAILED  $lang: the editor and the console on a board: $shown"
     failed=1
   elif ! check 's["banner"][0] == "" and s["banner"][1] not in ("", True) and s["banner"][2] == ""'; then

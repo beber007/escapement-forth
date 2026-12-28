@@ -300,10 +300,10 @@ function boardTour(to) {
     },
     // Ctrl-C: a paste left out at once, as a line with no word to stop answers without a
     // word of it. The slots asked again, for a typed line too: an ask lost would hold it
-    // until tick. stopped told whether lines not of the editor were left out.
-    interrupt: () => {
-      const had = queue.filter((item) => item.paste);
-      abandon(queue, "paste");
+    // until tick. stopped told whether lines not of the editor were left out, "paste" or
+    // "typed". With all, for Stop, the lines typed and not sent yet are left out too.
+    interrupt: (all) => {
+      const had = leave(queue, all);
       if (sent !== null && sent.paste)
         had.push(sent);
       if (sent !== null && !sent.tour) {
@@ -311,7 +311,7 @@ function boardTour(to) {
         ask();
       }
       if (had.length > 0)
-        to.stopped(undefined, undefined, had.some((item) => !item.at));
+        to.stopped(undefined, undefined, had.some((item) => item.paste && !item.at) ? "paste" : had.some((item) => !item.at) ? "typed" : null);
       if (sent !== null)
         sent.paste = false;
     },
@@ -642,9 +642,14 @@ function full(text) {
 }
 
 // answered: Whether a line's output says ok, or compiled inside a definition, as the console
-// ends a line it took; what the slots printed meanwhile follows it.
+// ends a line it took; what the slots printed meanwhile follows it. A line that prints an
+// ok of its own and then fails says its error after it; a slot that prints what ends as an
+// error does is then taken for one.
 function answered(text) {
-  return /(^|\s)(ok|compiled)\n/.test(text);
+  let ok = false;
+  for (const l of text.split("\n").slice(0, -1))
+    ok = !FAILED.test(l) && (ok || /(^|\s)(ok|compiled)$/.test(l));
+  return ok;
 }
 
 // FAILED: The end of the line a console says an error by (ForthInterpret, src/forth.c).
@@ -690,6 +695,15 @@ function abandon(queue, kind, run) {
   const kept = queue.filter((item) => run === undefined ? !item[kind] : item[kind] !== run);
   queue.length = 0;
   queue.push(...kept);
+}
+
+// leave: The lines of pastes left in queue left out, and with all those typed; given back.
+function leave(queue, all) {
+  const goes = (item) => item.paste || all === true && !item.tour && !item.quiet;
+  const gone = queue.filter(goes), kept = queue.filter((item) => !goes(item));
+  queue.length = 0;
+  queue.push(...kept);
+  return gone;
 }
 
 // time: us as the page writes it, to the us: rounded, a run over its budget was written
