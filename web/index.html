@@ -184,6 +184,39 @@
   .tour pre { margin: 0 0 0.5rem; padding: 0.375rem 0.5rem; background: var(--bg); border: 1px solid var(--line);
               border-radius: 0.5rem; font: 0.72rem/1.35 ui-monospace, Menlo, monospace; color: var(--ink);
               white-space: pre-wrap; word-break: break-word; }
+  /* The tour's card and the editor's, one at a time; the column wider for the editor's lines. */
+  .tabs { display: flex; gap: 0.75rem; }
+  .tabs button { border: 0; background: none; padding: 0; font-size: 0.75rem; text-transform: uppercase; letter-spacing: 0.08em;
+                 font-weight: 600; color: var(--muted); opacity: 0.7; }
+  .tabs button[aria-pressed="true"] { color: var(--accent); opacity: 1; }
+  .tour[hidden], .editor[hidden] { display: none; }
+  @media (min-width: 1100px) { .grid.editing { grid-template-columns: minmax(0, 1fr) 33rem; }
+                               .editing .lede { display: none; }
+                               .editing .pair { grid-template-columns: minmax(0, 2fr) minmax(0, 3fr); } }
+  .editor { flex: 1; min-height: 0; display: flex; flex-direction: column; gap: 0.375rem; }
+  .editor h2 { margin: 0; }
+  .tools { display: flex; flex-wrap: wrap; gap: 0.375rem; align-items: center; }
+  .tools button, .tools select { font: inherit; font-size: 0.8rem; color: var(--ink); background: var(--bg);
+                                 border: 1px solid var(--line); border-radius: 0.5rem; padding: 0.25rem 0.625rem; }
+  .tools button:disabled, .tools button[aria-disabled="true"] { opacity: 0.45; cursor: default; }
+  .tools .run { background: var(--accent); color: var(--accent-ink); border-color: var(--accent); font-weight: 600; }
+  .tools label { font-size: 0.8rem; color: var(--muted); }
+  .tools label[hidden] { display: none; }
+  .code { --lh: 1.1875rem; position: relative; flex: 1; min-height: 0; display: grid; grid-template-columns: auto minmax(0, 1fr);
+          overflow: hidden; border: 1px solid var(--term-line); border-radius: 0.5rem; background: var(--term-bg); }
+  .code.over { outline: 2px dashed var(--accent); outline-offset: 2px; }
+  @media (max-width: 1099px) { .code { flex: none; height: 20rem; } }
+  .code pre, .code textarea { margin: 0; padding: 0.375rem 0.5rem; border: 0; white-space: pre;
+                              font: 0.8rem/var(--lh) ui-monospace, "SF Mono", SFMono-Regular, Menlo, Consolas, monospace; }
+  .code pre { overflow: hidden; text-align: right; color: var(--term-dim); background: var(--term-bar); user-select: none; }
+  .code pre b { color: var(--over); }
+  .code textarea { position: relative; resize: none; outline: 0; overflow: auto; background: transparent; color: var(--term-ink);
+                   caret-color: var(--led-on); scrollbar-color: var(--term-line) transparent; }
+  .code:focus-within { border-color: var(--accent); }
+  .code .bad { position: absolute; left: 0; right: 0; height: var(--lh); background: rgba(255, 123, 114, 0.22); }
+  .code .bad[hidden] { display: none; }
+  .said { margin: 0; min-height: 1.4em; font-size: 0.82rem; line-height: 1.4; color: var(--muted); overflow-wrap: anywhere; }
+  .said.wrong { color: var(--over); }
   .cost { margin: auto 0 0.5rem; font-size: 0.86rem; }
   .cost label { display: flex; justify-content: space-between; margin-bottom: 0.25rem; }
   .cost input { width: 100%; accent-color: var(--accent); }
@@ -327,8 +360,9 @@
     </div>
 
     <div class="side">
-      <section class="card tour" aria-label="Guided tour" data-i18n-label="tour">
-        <h2><span class="h" data-i18n="tour">Guided tour</span> <span id="step-count"></span></h2>
+      <section class="card tour" id="tour" aria-label="Guided tour" data-i18n-label="tour">
+        <h2><span class="tabs"><button data-tab="tour" aria-pressed="true" data-i18n="tour">Guided tour</button><button
+          data-tab="editor" aria-pressed="false" data-i18n="editor">Editor</button></span> <span id="step-count"></span></h2>
         <h3 id="step-title" aria-live="polite"></h3>
         <p id="step-text"></p>
         <pre id="step-code" lang="en"></pre>
@@ -342,6 +376,29 @@
           <button id="step-back" aria-label="Previous step" data-i18n-label="back">←</button>
           <button class="run" id="step-run">Type these lines</button>
           <button id="step-next" aria-label="Next step" data-i18n-label="next">→</button>
+        </div>
+      </section>
+      <section class="card editor" id="editor" aria-label="Editor" data-i18n-label="editor" hidden>
+        <h2><span class="tabs"><button data-tab="tour" aria-pressed="false" data-i18n="tour">Guided tour</button><button
+          data-tab="editor" aria-pressed="true" data-i18n="editor">Editor</button></span> <span class="mono" id="file-name"></span></h2>
+        <div class="tools">
+          <button id="file-open" data-i18n="open">Open…</button>
+          <button id="file-save" data-i18n="save">Save</button>
+          <select id="file-example" aria-label="Examples" data-i18n-label="examples"></select>
+          <input type="file" id="file-input" accept=".fs,.fth,.4th,.f,.txt,text/plain" hidden>
+        </div>
+        <div class="code" id="code">
+          <div class="bad" id="code-bad" hidden></div>
+          <pre id="code-numbers" aria-hidden="true">1</pre>
+          <textarea id="code-text" spellcheck="false" autocomplete="off" autocapitalize="off" wrap="off" lang="en"
+            aria-label="Forth code" data-i18n-label="code" aria-describedby="code-said"></textarea>
+        </div>
+        <p class="said" id="code-said" aria-live="polite"></p>
+        <div class="tools">
+          <button class="run" id="send-all" data-i18n="sendAll">Send all</button>
+          <button id="send-some" data-i18n="sendSome">Send the line or the selection</button>
+          <button id="send-stop" data-i18n="sendStop" disabled>Stop</button>
+          <label id="send-fresh-label"><input type="checkbox" id="send-fresh" checked> <span data-i18n="sendFresh">restart Forth before “Send all”</span></label>
         </div>
       </section>
       <div class="actions">
@@ -423,7 +480,8 @@
   let filled = null;   // what the line under way said full, from full()
   let sentTour = false, said = "";   // the line under way of the tour, and its output
   let sent = "";       // the line sent, echoed once the worker starts it
-  let sentPaste = false;   // a line of a paste, whose failure stops the rest
+  let sentPaste = false;   // the paste a line is of, whose failure stops the rest; or false
+  let sentAt = null;       // where it is in the editor, null if it does not come from there
   let sentQuiet = false, noteDue = null;   // a line that sets a step up, and what says so once
   const queue = [];
 
@@ -564,7 +622,9 @@
     how3: "<b>Promu ou refusé</b>Après dix lancements sans dépasser son budget, <code>promote</code> lui réserve une part du processeur. Ce temps lui est garanti. Tous les mots promus doivent tenir dans 70 % du processeur. Sinon, le mot est refusé. Les mots à l'essai comptent aussi : tous les budgets doivent tenir dans 95 %. Donc neuf mots à l'essai au plus. Dès qu'un mot est attaché à une case à la demande, ces quatre cases réservent 10,2 % à elles toutes, qui comptent dans les deux limites : huit mots à l'essai au plus.",
     how4: "<b>L'échéance d'abord</b>Le noyau fait toujours passer la tâche dont l'échéance est la plus proche (EDF). La tâche de 1 ms interrompt celle de 1 s. La console passe après toutes.",
     demo: '<a href="https://youtu.be/f03H2mjgLlU">Voir la démo (2 min)</a>',
-    rules: "Les règles", tour: "Visite guidée", cost: "Coût de <code>work</code>",
+    rules: "Les règles", tour: "Visite guidée", editor: "Éditeur",
+    open: "Ouvrir…", save: "Enregistrer", sendAll: "Tout envoyer", sendSome: "Envoyer la ligne ou la sélection", sendStop: "Arrêter",
+    sendFresh: "relancer le Forth avant « Tout envoyer »", cost: "Coût de <code>work</code>",
     restart: "Relancer le Forth", connect: "Brancher un Pico", bluetooth: "Bluetooth", firmware: 'Firmware pour le <a href="EscapementForth.uf2" download>Pico</a>, le <a href="EscapementForth-pico2.uf2" download>Pico 2</a> ou le <a href="EscapementForth-picow.uf2" download>Pico W</a> : maintiens BOOTSEL en branchant la carte, puis copie le fichier sur le disque qui apparaît. La carte a alors un port série sur son USB. Dans Chrome, le Pico W marche aussi en Bluetooth.', disconnect: "Débrancher", live: "La frise : ce que lance le noyau", running: "en cours, une couleur par tâche",
     waiting: "en attente, interrompue", release: "lancement", overlegend: "au-delà du budget",
     pool: "Le tableau des cases", poolnote: "temps le plus long / budget",
@@ -576,6 +636,7 @@
     honest5: "Une ligne tapée est arrêtée au bout de 10 s, comme Ctrl-C sur la carte. Les mots que tu crées disparaissent avec la page web : <code>save</code> n'a pas de flash où écrire.",
   };
   const FR_LABEL = { pins: "Broches", scale: "Échelle", lang: "Langue", how: "Comment ça marche", input: "Entrée Forth", tour: "Visite guidée",
+                     editor: "Éditeur", examples: "Exemples", code: "Code Forth",
                      back: "Étape précédente", next: "Étape suivante", wider: "Plus large", finer: "Plus fin",
                      screen0: "L'écran en $3C sur I2C0", screen1: "L'écran en $3C sur I2C1" };
   const T = {
@@ -586,6 +647,21 @@
           full: "The dictionary, the list of words, is full. Click Restart Forth to empty it.\n",
           pasteStopped: "The paste stopped at this line. The lines after it were not sent.",
           pasteLong: "Line {n} is over 127 bytes. Nothing was sent.",
+          unnamed: "untitled.fs", example: "Examples…",
+          sending: (n, of) => "Sending: line " + n + " of " + of + "…",
+          allSent: (n) => n + (n === 1 ? " line sent." : " lines sent."), nothing: "There is no line to send.",
+          sendStopped: "Stopped. The lines left were not sent.",
+          stopping: "Stopping…",
+          programStopped: (cut) => "Stopped: every slot is free." + (cut ? " The lines left were not sent." : ""),
+          stoppedBound: "Stopped, but a slot holds a word.",
+          notUtf8: "This file is not in UTF-8: it is not opened.",
+          sendLost: (n) => "Line " + n + ": the board did not answer. The lines after it were not sent.",
+          sendFailed: (n, said) => "Line " + n + ": " + said + " The lines after it were not sent.",
+          sendLong: (n) => "Line " + n + " is over 127 bytes. Nothing was sent.",
+          sendNoForth: "No Forth is running: nothing was sent.",
+          discard: "The changes to this file are not saved. Leave them?",
+          opened: (name) => name + " is open.", saved: (name) => name + " is saved.",
+          tooBig: "This file is over 256 KB: it is not opened.", fileFailed: "The file could not be read or written: ",
           boardFull: "The Pico's dictionary, the list of words, is full. Only loading its image again empties it.\n",
           periodFull: "The four slots of that period, or the four for events, are taken. n stop frees slot n.\n",
           processorFull: "All the budgets must fit in 95% of the processor, and the promoted words and the events in 70%. n stop frees slot n.\n",
@@ -618,6 +694,21 @@
           full: "Le dictionnaire, la liste des mots, est plein. Clique sur Relancer le Forth pour le vider.\n",
           pasteStopped: "Le collage s'est arrêté à cette ligne. Les lignes suivantes n'ont pas été envoyées.",
           pasteLong: "La ligne {n} dépasse 127 octets. Rien n'a été envoyé.",
+          unnamed: "sans-titre.fs", example: "Exemples…",
+          sending: (n, of) => "Envoi : ligne " + n + " sur " + of + "…",
+          allSent: (n) => n + (n < 2 ? " ligne envoyée." : " lignes envoyées."), nothing: "Il n'y a aucune ligne à envoyer.",
+          sendStopped: "Arrêté. Les lignes restantes n'ont pas été envoyées.",
+          stopping: "Arrêt en cours…",
+          programStopped: (cut) => "Arrêté : toutes les cases sont libres." + (cut ? " Les lignes restantes n'ont pas été envoyées." : ""),
+          stoppedBound: "Arrêté, mais une case contient un mot.",
+          notUtf8: "Ce fichier n'est pas en UTF-8 : il n'est pas ouvert.",
+          sendLost: (n) => "Ligne " + n + " : la carte n'a pas répondu. Les lignes suivantes n'ont pas été envoyées.",
+          sendFailed: (n, said) => "Ligne " + n + " : " + said + " Les lignes suivantes n'ont pas été envoyées.",
+          sendLong: (n) => "La ligne " + n + " dépasse 127 octets. Rien n'a été envoyé.",
+          sendNoForth: "Aucun Forth ne tourne : rien n'a été envoyé.",
+          discard: "Les modifications de ce fichier ne sont pas enregistrées. Les abandonner ?",
+          opened: (name) => name + " est ouvert.", saved: (name) => name + " est enregistré.",
+          tooBig: "Ce fichier dépasse 256 Ko : il n'est pas ouvert.", fileFailed: "Impossible de lire ou d'écrire le fichier : ",
           boardFull: "Le dictionnaire du Pico, la liste des mots, est plein. Seul un nouveau chargement de son image le vide.\n",
           periodFull: "Les quatre cases de cette période, ou les quatre des événements, sont prises. n stop libère la case n.\n",
           processorFull: "Tous les budgets doivent tenir dans 95 % du processeur, et les mots promus et les événements dans 70 %. n stop libère la case n.\n",
@@ -712,12 +803,11 @@
 
   // send: The line given to the Forth once the line before is done, and echoed as the
   // board's console does, " ok" after it on the same line.
-  function send(line, tour, quiet, paste) {
+  // at: Where the line is in the editor (sendLines), which is told how it ended.
+  function send(line, tour, quiet, paste, at) {
     if (link !== null) {
-      if (tour || paste || boardLines.busy())
-        boardLines.add(line, tour === true, quiet === true, paste === true);
-      else if (!quiet)
-        link.send(line);   // the board echoes it
+      // All one way: the answer of a line sent apart would be taken for the next one's.
+      boardLines.add(line, tour === true, quiet === true, paste || false, at);
       return;
     }
     if (worker === null) {
@@ -725,7 +815,7 @@
         print(T[lang].boardLost + "\n", "note");
       return;
     }
-    queue.push({ line, tour: tour === true, quiet: quiet === true, paste: paste === true });
+    queue.push({ line, tour: tour === true, quiet: quiet === true, paste: paste || false, at });
     next();
   }
 
@@ -740,6 +830,7 @@
     sentTour = item.tour;
     sentQuiet = item.quiet;
     sentPaste = item.paste;
+    sentAt = item.at || null;
     worker.postMessage(item.line);
   }
 
@@ -1070,6 +1161,7 @@
     // The events' slots, seen once a word is bound to one.
     const events = document.getElementById("pool").lastElementChild;
     events.hidden = !pool.slice(16).some((e) => e.state !== 0);
+    showStop();
     cells.forEach((c, i) => {
       const e = pool[i] || { state: 0 };
       const failed = e.state !== 0 && e.error !== "";
@@ -1305,6 +1397,7 @@
     showViews();
     showStatus();
     setCost(Number(costRange.value));
+    showFile();
   }
   document.querySelectorAll(".lang button").forEach((b) => {
     b.addEventListener("click", () => {
@@ -1344,6 +1437,7 @@
     showPool();
     output.textContent = "";
     queue.length = 0;
+    editorStopped();
     busy = fresh = false;
     filled = noteDue = null;
     typing = false;
@@ -1365,6 +1459,7 @@
     document.getElementById("connect").disabled = document.getElementById("bluetooth").disabled = connecting;
     document.getElementById("firmware").hidden = link !== null || !("serial" in navigator || "bluetooth" in navigator);
     document.getElementById("disconnect").hidden = link === null;
+    document.getElementById("send-fresh-label").hidden = link !== null;   // a board is not restarted from here
     document.querySelector(".legend .tick").parentElement.hidden = link !== null;
   }
 
@@ -1386,8 +1481,10 @@
       link.trace(true);
     }
     // The tour's lines ask the slots themselves: one more would come before they ended.
-    if (boardLines.busy())
+    if (boardLines.busy()) {
+      boardLines.tick();
       return;
+    }
     boardAsks.tick();
   }
 
@@ -1417,6 +1514,7 @@
       const lost = () => {
         connection = null;
         link = null;
+        editorStopped();
         if (typing) {
           typeFailed = true;
           tourDone();
@@ -1474,7 +1572,15 @@
           if (typing)
             tourDone();
         },
-        stopped: () => print(T[lang].pasteStopped + "\n", "note") });
+        ended: (at) => editorSent(at),
+        stopped: (at, said, typed) => {
+          if (at)
+            editorFailed(at, said);
+          else if (said === undefined && sending !== null)   // a Ctrl-C
+            editorStopped();
+          if (!at && (said !== undefined || typed))
+            print(T[lang].pasteStopped + "\n", "note");
+        } });
       // A board's pins are inputs until told; the tour's LEDs need no line on the page's Forth.
       boardLines.add("1 15 lshift output 1 20 lshift output", true, true);
       boardAsks = boardAsking(link);
@@ -1527,6 +1633,10 @@
       else if (m.failed) {
         statusState = ["failed", m.failed];
         showStatus();
+        if (sending !== null) {
+          editorSay("sendNoForth", true);
+          editorEnded();
+        }
       }
       else if (m.telemetry) {
         view.traced(m);
@@ -1559,9 +1669,14 @@
             print(said);
         }
         else if (sentPaste && !answered(said)) {
-          abandon(queue, "paste");
-          print(T[lang].pasteStopped + "\n", "note");
+          abandon(queue, "paste", sentPaste);
+          if (sentAt !== null)
+            editorFailed(sentAt, said);
+          else
+            print(T[lang].pasteStopped + "\n", "note");
         }
+        else if (sentAt !== null)
+          editorSent(sentAt);
         filled = null;
         busy = false;
         next();
@@ -1624,11 +1739,12 @@
     }
     input.value = kept = "";
     back = 0;
+    const run = {};   // its failure stops the rest of it alone
     pasted.lines.forEach((line) => {
       history.push(line);
       // With the board lost, the one line says so.
       if (link !== null || worker !== null)
-        send(line, false, false, true);
+        send(line, false, false, run);
     });
     if (link === null && worker === null && pasted.lines.length > 0)
       send(pasted.lines[0], false, false, true);
@@ -1695,6 +1811,346 @@
     start();
     input.focus();
   });
+
+  // ---- The editor: a file typed or read from the disk, whose lines are sent as a paste's
+  // are, one at a time. The first that fails stops the rest and is shown in its place.
+  const code = document.getElementById("code-text");
+  const numbers = document.getElementById("code-numbers");
+  const badLine = document.getElementById("code-bad");
+  const examples = document.getElementById("file-example");
+  const FILE_MOST = 256 * 1024;
+  const FILE_TYPES = [{ description: "Forth", accept: { "text/plain": [".fs", ".fth", ".4th", ".f", ".txt"] } }];
+  // What the menu opens: a file with those it needs before it.
+  const STARTS = {
+    "blink.fs": ["\\ GP15 changes ten times a second.", ": led  1 15 lshift toggle ;", "' led 100 every", "slots"],
+    "sht4x.fs": [...EXAMPLES.i2c, "", ...EXAMPLES.sht4x],
+    "adxl345.fs": [...EXAMPLES.i2c, "", ...EXAMPLES.adxl345],
+    "oled.fs": [...EXAMPLES.i2c, "", ...EXAMPLES.hub, "", ...EXAMPLES.oled],
+  };
+  // file: Its name, "" for none yet; its handle where the browser gives one, to save it in
+  // its place; its text as last read or saved; whether most of
+  // its lines end in CR LF; and whether it starts with a byte order mark.
+  const file = { name: "", handle: null, saved: "", crlf: false, bom: false };
+  let bad = 0;            // the line that failed, 0 for none
+  let sending = null;     // the lines under way: how many, the first and last numbers, the text they are of
+  let stopping = null;    // a Stop until the slots are free: cut, whether it left lines out; sent, its own lines done
+  let saidState = null;   // what the editor said last, said again in another language
+
+  function editorSay(key, wrong, ...values) {
+    saidState = key === null ? null : [key, wrong, values];
+    const e = document.getElementById("code-said"), text = key === null ? "" : T[lang][key];
+    // A screen reader told of the first line sent, not of each.
+    e.setAttribute("aria-live", key === "sending" && sending !== null && values[0] !== sending.first ? "off" : "polite");
+    e.textContent = typeof text === "function" ? text(...values) : text + values.join("");
+    e.classList.toggle("wrong", wrong === true);
+  }
+  function showName() {
+    document.getElementById("file-name").textContent = (file.name || T[lang].unnamed) + (code.value === file.saved ? "" : " •");
+  }
+  function showFile() {
+    showName();
+    examples.replaceChildren(new Option(T[lang].example, ""), ...Object.keys(STARTS).map((name) => new Option(name, name)));
+    if (saidState !== null)
+      editorSay(saidState[0], saidState[1], ...saidState[2]);
+  }
+  function showNumbers() {
+    const count = code.value.split("\n").length, b = document.createElement("b");
+    const list = (from, to) => Array.from({ length: Math.max(0, to - from + 1) }, (_, k) => from + k + "\n").join("");
+    b.textContent = bad + "\n";
+    // A line more than the text has: the text's own scrollbar takes some of its height.
+    numbers.replaceChildren(...(bad === 0 ? [list(1, count)] : [list(1, bad - 1), b, list(bad + 1, count)]), "\n\n");
+    follow();
+  }
+  function follow() {
+    numbers.scrollTop = code.scrollTop;
+    badLine.hidden = bad === 0;
+    badLine.style.top = "calc(0.375rem + " + (bad - 1) + " * var(--lh) - " + code.scrollTop + "px)";
+  }
+  function keepDraft() {
+    try {
+      localStorage.setItem("draft", JSON.stringify({ name: file.name, crlf: file.crlf, bom: file.bom, text: code.value, saved: code.value === file.saved }));
+    } catch (e) {
+      // the text lasts as long as the page
+    }
+  }
+  function setBad(at) {
+    bad = at;
+    showNumbers();
+  }
+  // setFile: That text in the editor, as read or as an example gives it.
+  function setFile(name, text, handle) {
+    const bom = text.startsWith("\uFEFF"), pairs = text.split("\r\n").length - 1;
+    code.value = text.slice(bom ? 1 : 0).replace(/\r\n?/g, "\n");
+    Object.assign(file, { name, handle, saved: code.value, bom, crlf: pairs * 2 > code.value.split("\n").length - 1 });
+    code.scrollTop = code.scrollLeft = 0;
+    code.setSelectionRange(0, 0);
+    setBad(0);
+    showFile();
+    keepDraft();
+  }
+  const fileText = () => (file.bom ? "\uFEFF" : "") + (file.crlf ? code.value.replace(/\n/g, "\r\n") : code.value);
+  const mayLeave = () => code.value === file.saved || confirm(T[lang].discard);
+
+  async function readFile(from, handle) {
+    if (from.size > FILE_MOST) {
+      editorSay("tooBig", true);
+      return;
+    }
+    let text;
+    try {
+      text = new TextDecoder("utf-8", { fatal: true, ignoreBOM: true }).decode(await from.arrayBuffer());
+    } catch (e) {
+      if (!(e instanceof TypeError))
+        throw e;
+      editorSay("notUtf8", true);
+      return;
+    }
+    setFile(from.name, text, handle);
+    editorSay("opened", false, from.name);
+    code.focus();
+  }
+  // guarded: What a click or a drop does with a file; one refused by the visitor is no failure.
+  const guarded = (what) => async (...a) => {
+    try {
+      await what(...a);
+    } catch (e) {
+      if (e.name !== "AbortError")
+        editorSay("fileFailed", true, e.message);
+    }
+  };
+  const openFile = guarded(async () => {
+    if (!mayLeave())
+      return;
+    if (!window.showOpenFilePicker) {
+      document.getElementById("file-input").click();
+      return;
+    }
+    const [handle] = await showOpenFilePicker({ types: FILE_TYPES });
+    await readFile(await handle.getFile(), handle);
+  });
+  const saveFile = guarded(async () => {
+    const text = code.value, written = fileText(), name = file.name || T[lang].unnamed;
+    if (window.showSaveFilePicker) {
+      const handle = file.handle || await showSaveFilePicker({ suggestedName: name, types: FILE_TYPES });
+      const out = await handle.createWritable();
+      await out.write(written);
+      await out.close();
+      Object.assign(file, { name: handle.name, handle });
+    }
+    else {
+      const a = document.createElement("a");
+      a.href = URL.createObjectURL(new Blob([written], { type: "text/plain" }));
+      a.download = file.name = name;
+      a.click();
+      setTimeout(() => URL.revokeObjectURL(a.href), 10000);
+    }
+    file.saved = text;
+    showFile();
+    keepDraft();
+    editorSay("saved", false, file.name);
+  });
+
+  function showSending() {
+    // Not disabled, which would lose the focus: sendLines refuses a second send.
+    for (const id of ["send-all", "send-some"])
+      document.getElementById(id).setAttribute("aria-disabled", String(sending !== null));
+    showStop();
+  }
+  // showStop: Stop, while lines are sent or a slot holds a word.
+  function showStop() {
+    const bound = pool.some((e) => e.state !== 0);
+    const button = document.getElementById("send-stop"), focused = document.activeElement === button;
+    button.disabled = sending === null && !bound;
+    if (button.disabled && focused)   // it would leave the focus to the page's top
+      code.focus();
+    if (stopping !== null && stopping.sent) {
+      editorSay(bound ? "stoppedBound" : "programStopped", bound, ...(bound ? [] : [stopping.cut]));
+      stopping = null;
+    }
+  }
+  // sendLines: The lines of text, the first of them numbered first in the editor.
+  function sendLines(text, first, afresh) {
+    if (sending !== null)
+      return;
+    setBad(0);
+    const { lines, tooLong } = numbered(text, first, LINE);
+    if (tooLong !== 0 || lines.length === 0) {
+      editorSay(tooLong !== 0 ? "sendLong" : "nothing", true, ...(tooLong !== 0 ? [tooLong] : []));
+      setBad(tooLong);
+      return;
+    }
+    if (afresh && link === null)
+      start();
+    if (link === null && (worker === null || statusState[0] === "failed")) {
+      editorSay("sendNoForth", true);
+      return;
+    }
+    stopping = null;
+    sending = { count: lines.length, first: lines[0].at, last: lines[lines.length - 1].at, text: code.value };
+    showSending();
+    editorSay("sending", false, lines[0].at, sending.last);
+    const run = sending;
+    lines.forEach(({ line, at }) => send(line, false, false, run, { line: at, run }));
+  }
+  function editorEnded() {
+    sending = null;
+    showSending();
+  }
+  // editorSent, editorFailed, editorStopped: A line of the editor's done, one that failed,
+  // and the rest left out: by Stop, a restart, or a board gone. The line that ran at a Stop
+  // ends after it, perhaps once others are sent: its run is then no longer the one under way.
+  function editorSent(at) {
+    if (stopping !== null && at.run === stopping) {
+      stopping.sent = true;
+      return;
+    }
+    if (at.run !== sending)
+      return;
+    if (at.line !== sending.last) {
+      editorSay("sending", false, at.line, sending.last);
+      return;
+    }
+    editorSay("allSent", false, sending.count);
+    editorEnded();
+  }
+  function editorFailed({ line: at, run }, said) {
+    if (run !== sending)
+      return;
+    if (said.trim() === "")
+      editorSay("sendLost", true, at);
+    else
+      editorSay("sendFailed", true, at, failedLine(said));
+    editorEnded();
+    if (code.value !== run.text)   // the line's number is of the text sent
+      return;
+    setBad(at);
+    // The line in sight, a third of the way down.
+    const height = parseFloat(getComputedStyle(code).lineHeight);
+    if (at * height < code.scrollTop || at * height > code.scrollTop + code.clientHeight - height)
+      code.scrollTop = at * height - code.clientHeight / 3;
+  }
+  function editorStopped() {
+    if (stopping !== null)
+      editorSay(null);
+    stopping = null;
+    if (sending === null)
+      return;
+    editorSay("sendStopped", true);
+    editorEnded();
+  }
+
+  const sendAll = () => sendLines(code.value, 1, document.getElementById("send-fresh").checked);
+  // sendSome: The lines the selection touches, or the one of the caret.
+  function sendSome() {
+    const text = code.value, from = text.lastIndexOf("\n", code.selectionStart - 1) + 1;
+    // A selection that ends at the start of a line does not touch it.
+    const last = code.selectionEnd > code.selectionStart && text[code.selectionEnd - 1] === "\n" ? code.selectionEnd - 1 : code.selectionEnd;
+    const to = text.indexOf("\n", last);
+    sendLines(text.slice(from, to < 0 ? text.length : to), text.slice(0, from).split("\n").length, false);
+  }
+  document.getElementById("send-all").addEventListener("click", sendAll);
+  document.getElementById("send-some").addEventListener("click", sendSome);
+  document.getElementById("send-stop").addEventListener("click", () => {
+    const run = { cut: sending !== null, sent: false };
+    if (link !== null) {   // the word that runs is stopped too
+      link.interrupt();
+      boardLines.interrupt();
+    }
+    else {
+      if (queue.some((item) => item.paste && !item.at) || (busy && sentPaste && sentAt === null))
+        print(T[lang].pasteStopped + "\n", "note");
+      abandon(queue, "paste");
+      sentPaste = false;   // its failure would stop what is sent next
+    }
+    editorEnded();
+    stopping = run;
+    editorSay("stopping", false);
+    // The words sent run on in their slots: these freed, then the pins off. First a word
+    // unknown, as an error alone leaves a definition whose end was not sent, which would
+    // compile these lines.
+    // The events' slots always: a board tells of them once a word is bound to one, and not
+    // while a line runs. A board without events refuses the line, unseen.
+    for (const line of ["(stop)?", STOP_ALL, STOP_EVENTS])
+      send(line, false, true);
+    send(PINS_OFF, false, true, false, { run });
+  });
+  document.getElementById("file-open").addEventListener("click", openFile);
+  document.getElementById("file-save").addEventListener("click", saveFile);
+  document.getElementById("file-input").addEventListener("change", guarded(async (event) => {
+    const [chosen] = event.target.files;
+    if (chosen)
+      await readFile(chosen, null);
+    event.target.value = "";   // the same file chosen again is a change too
+  }));
+  examples.addEventListener("change", () => {
+    const name = examples.value;
+    examples.value = "";
+    if (name === "" || !mayLeave())
+      return;
+    setFile(name, STARTS[name].join("\n") + "\n", null);
+    editorSay(null);
+  });
+  code.addEventListener("input", () => {
+    if (bad !== 0)
+      editorSay(null);
+    setBad(0);   // the lines may have moved
+    showName();
+    keepDraft();
+  });
+  code.addEventListener("scroll", follow);
+  code.addEventListener("keydown", (event) => {
+    if (event.isComposing || !(event.ctrlKey || event.metaKey) || event.altKey)
+      return;
+    const key = event.key.toLowerCase();
+    if (key === "enter")
+      (event.shiftKey ? sendAll : sendSome)();
+    else if (key === "s" && !event.shiftKey)
+      saveFile();
+    else if (key === "o" && !event.shiftKey)
+      openFile();
+    else
+      return;
+    event.preventDefault();
+  });
+  const codeBox = document.getElementById("code");
+  const holdsFile = (event) => [...event.dataTransfer.types].includes("Files");
+  codeBox.addEventListener("dragover", (event) => {
+    if (!holdsFile(event))
+      return;
+    event.preventDefault();
+    codeBox.classList.add("over");
+  });
+  codeBox.addEventListener("dragleave", () => codeBox.classList.remove("over"));
+  codeBox.addEventListener("drop", guarded(async (event) => {
+    codeBox.classList.remove("over");
+    if (!holdsFile(event))
+      return;
+    event.preventDefault();
+    const [dropped] = event.dataTransfer.files;
+    if (dropped && mayLeave())
+      await readFile(dropped, null);
+  }));
+  function showTab(name) {
+    document.getElementById("tour").hidden = name !== "tour";
+    document.getElementById("editor").hidden = name !== "editor";
+    document.querySelector(".grid").classList.toggle("editing", name === "editor");
+    if (name === "editor")
+      showNumbers();
+  }
+  document.querySelectorAll(".tabs button").forEach((b) => b.addEventListener("click", () => {
+    showTab(b.dataset.tab);
+    document.querySelector((b.dataset.tab === "editor" ? "#editor" : "#tour") + " [aria-pressed=true]").focus();
+  }));
+  // The text of the last visit, kept in this browser alone.
+  try {
+    const draft = JSON.parse(localStorage.getItem("draft"));
+    if (draft !== null && typeof draft.text === "string") {
+      code.value = draft.text;
+      Object.assign(file, { name: String(draft.name), crlf: draft.crlf === true, bom: draft.bom === true, saved: draft.saved ? code.value : null });
+    }
+  } catch (e) {
+    // none, or not one of ours
+  }
 
   setLang(lang);
   start();

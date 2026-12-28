@@ -23,7 +23,7 @@ chrome=$1
 build=$2
 port=${3:-8765}
 SETTLE=3
-WAIT=45
+WAIT=60
 work=$(mktemp -d)
 trap 'kill $browser $server 2>/dev/null; wait 2>/dev/null; rm -rf "$work"' EXIT
 mkdir "$work/site"
@@ -275,15 +275,192 @@ perl -0pi -e 's{<head>}{<head>
                 const output = () => document.getElementById("output").textContent;
                 const nl = String.fromCharCode(10);
                 paste([": pasted", "  4321 ;", "pasted .", "nosuchpasted", "8765 .", ""].join(nl));
+                // The editor: it fits the same window; a file dropped, sent, its failing line
+                // marked by its number in the text; the line of the caret alone; a Stop, then
+                // the rest of the old run does not end the new one; each example runs whole.
+                const editorChecks = async () => {
+                  const ended = async () => {
+                    const until = performance.now() + 5000;
+                    do
+                      await new Promise((done) => setTimeout(done, 50));
+                    while (sending !== null && performance.now() < until);
+                    if (sending !== null)
+                      throw new Error("still sending: " + said());
+                  };
+                  const click = (id) => document.getElementById(id).click();
+                  const said = () => document.getElementById("code-said").textContent;
+                  document.querySelector("#tour [data-tab=editor]").click();
+                  shown.editorFit = measure().concat(["#send-all", "#send-fresh"].filter(out));
+                  const data = new DataTransfer();
+                  data.items.add(new File([[": two  2 ;", "", "two .", "nosuchedited", "7654 .", ""].join(nl)], "mine.fs"));
+                  file.saved = code.value;
+                  document.getElementById("code").dispatchEvent(new DragEvent("drop", { dataTransfer: data, bubbles: true, cancelable: true }));
+                  await new Promise((done) => setTimeout(done, 200));
+                  shown.editor = [document.getElementById("file-name").textContent];
+                  click("send-all");
+                  await ended();
+                  shown.editor.push(bad, said(), !badLine.hidden, output().includes("two . 2  ok"), output().includes("7654"));
+                  code.setRangeText("5151", code.value.indexOf("nosuchedited"), code.value.indexOf("nosuchedited") + 12, "end");
+                  code.dispatchEvent(new Event("input"));
+                  shown.editor.push(bad, document.getElementById("file-name").textContent);
+                  code.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", ctrlKey: true, bubbles: true }));
+                  await ended();
+                  shown.editor.push(output().includes("5151 ok"), output().includes("7654"), JSON.parse(localStorage.getItem("draft")).name);
+                  click("send-all");
+                  click("send-stop");
+                  shown.editor.push(sending, said() === T[lang].stopping);
+                  document.getElementById("send-fresh").checked = false;
+                  click("send-all");
+                  await ended();
+                  shown.editor.push(said() === T[lang].allSent(4));
+                  document.getElementById("send-fresh").checked = true;
+                  shown.examples = [];
+                  for (const name of Object.keys(STARTS)) {
+                    file.saved = code.value;
+                    examples.value = name;
+                    examples.dispatchEvent(new Event("change"));
+                    click("send-all");
+                    await ended();
+                    shown.examples.push([name, bad, said()]);
+                  }
+                  // Sent, a program runs on its tasks: Stop is for them too, a definition left
+                  // open or not; it says so once they are free.
+                  const stopButton = document.getElementById("send-stop");
+                  const bound = () => pool.filter((e) => e.state !== 0).length;
+                  const wait = (ms) => new Promise((done) => setTimeout(done, ms));
+                  const type = (text) => { setFile("typed.fs", text, null); };
+                  type([": led 1 15 lshift toggle ;", String.fromCharCode(39) + " led 100 every", ": more", " 1 drop"].join(nl));
+                  click("send-all");
+                  await ended();
+                  await wait(300);
+                  shown.stop = [bound(), stopButton.disabled];
+                  stopButton.click();
+                  shown.stop.push(said() === T[lang].programStopped(false));
+                  await wait(700);
+                  shown.stop.push(bound(), stopButton.disabled, leds.some((led) => led && led.classList.contains("on")),
+                                  said() === T[lang].programStopped(false));
+                  // A paste of the console that fails while lines of the editor wait: these go on.
+                  document.getElementById("send-fresh").checked = false;
+                  type(["1 .", "2 ."].join(nl));
+                  paste(["300 ms", "nosuch", "3 ."].join(nl));
+                  click("send-all");
+                  await ended();
+                  shown.stop.push(said() === T[lang].allSent(2));
+                  // Another text by the time a line fails: none of its lines is marked.
+                  type(["300 ms", "nosuch"].join(nl));
+                  click("send-all");
+                  type(["a", "b", "c"].join(nl));
+                  await ended();
+                  shown.stop.push(bad);
+                  document.getElementById("send-fresh").checked = true;
+                  // Not UTF-8: refused, the text as it was. CR LF: kept for the save.
+                  await readFile(new File([Uint8Array.of(0x5C, 0x20, 0xE9)], "latin.fs"), null);
+                  shown.stop.push(code.value === ["a", "b", "c"].join(nl), said() === T[lang].notUtf8);
+                  const crlf = "1" + String.fromCharCode(13, 10) + "2";
+                  await readFile(new File([crlf], "crlf.fs"), null);
+                  shown.stop.push(code.value === "1" + nl + "2", fileText() === crlf);
+                  await readFile(new File([String.fromCharCode(0xFEFF) + "1" + nl], "bom.fs"), null);
+                  shown.stop.push(code.value === "1" + nl, fileText() === String.fromCharCode(0xFEFF) + "1" + nl);
+                  // A word bound once more during the Stop: said, and not waited for.
+                  type("400 ms");
+                  document.getElementById("send-fresh").checked = false;
+                  click("send-all");
+                  click("send-stop");
+                  send(String.fromCharCode(39) + " led 100 every");
+                  await wait(1200);
+                  shown.stop.push(said() === T[lang].stoppedBound);
+                  document.getElementById("send-fresh").checked = true;
+                  // A board: its console (pico/console.c) as a serial port, which echoes, runs a
+                  // line at a time, answers in order, and tells of a slot once it is bound.
+                  const code1 = String.fromCharCode, wrote = [], ring = [], asks = { drop: 0 };
+                  let answers = null, until = 0, now = "", slot = "";
+                  const tell = (text) => answers.enqueue(new TextEncoder().encode(text));
+                  const port = { open: async () => {}, close: async () => {},
+                    readable: new ReadableStream({ start: (c) => { answers = c; } }),
+                    writable: new WritableStream({ write: (bytes) => {
+                      for (const b of bytes)
+                        if (b === 6 && asks.drop > 0)
+                          asks.drop -= 1;
+                        else if (b !== 14 && b !== 15)
+                          ring.push(b);
+                    } }) };
+                  const endLine = (text) => { until = 0; now = ""; tell(text + nl); };
+                  setInterval(() => {
+                    if (until > 0 && ring.includes(3))
+                      endLine(" ms interrupted");
+                    else if (until > 0 && performance.now() >= until)
+                      endLine(" ok");
+                    while (until === 0 && ring.length > 0) {
+                      const b = ring.shift();
+                      if (b === 3)
+                        now = "";
+                      else if (b === 5)
+                        tell(code1(30) + "p 0" + code1(31));
+                      else if (b === 6)
+                        tell(code1(30) + "s 0 700000" + nl + slot + code1(31));
+                      else if (b !== 13) {
+                        now += code1(b);
+                        tell(code1(b));
+                      }
+                      else {
+                        wrote.push(now);
+                        tell(" ");
+                        if (now.startsWith("bind"))
+                          slot = "16 3 0 0 0 0 100 w" + nl;
+                        if (now === STOP_EVENTS)
+                          slot = "";
+                        if (now.endsWith(" ms"))
+                          until = performance.now() + Number(now.split(" ").at(-2));
+                        else if (now.includes("nosuch"))
+                          endLine(" nosuch ?");
+                        else
+                          endLine(" ok");
+                      }
+                    }
+                  }, 5);
+                  await connect(async () => port, boardLink);
+                  await wait(300);
+                  shown.board = [link !== null];
+                  // A line typed just before does not answer for the first of the editor.
+                  send("300 ms");
+                  type(["9 nosuch", "2 ."].join(nl));
+                  click("send-all");
+                  await ended();
+                  shown.board.push(bad, said() === T[lang].sendFailed(1, "nosuch ?"), wrote.at(-1));
+                  // Ctrl-C, a paste of the console and the lines of the editor both waiting.
+                  type(["1 .", "2 ."].join(nl));
+                  paste(["2000 ms", "3 ."].join(nl));
+                  click("send-all");
+                  await wait(100);
+                  getSelection().removeAllRanges();
+                  input.focus();
+                  input.dispatchEvent(new KeyboardEvent("keydown", { key: "c", ctrlKey: true, bubbles: true, cancelable: true }));
+                  await wait(300);
+                  shown.board.push(sending, said() === T[lang].sendStopped, boardLines.busy());
+                  // Stop during a line that has bound a word to an event, not told of yet.
+                  type("bind 2000 ms");
+                  click("send-all");
+                  await wait(100);
+                  click("send-stop");
+                  await wait(1200);
+                  shown.board.push(slot, wrote.includes(STOP_ALL), said() === T[lang].programStopped(true));
+                  // The request after a line lost: the line typed next goes all the same.
+                  asks.drop = 1;
+                  send("31 .");
+                  send("32 .");
+                  await wait(6500);
+                  shown.board.push(wrote.at(-1));
+                };
                 setTimeout(() => {
                   shown.paste = [output().includes("4321  ok"), output().includes("nosuchpasted"),
                                  output().includes("8765"), output().includes(T[lang].pasteStopped)];
                   paste("1234 ." + nl + "5".repeat(200));
                   setTimeout(() => {
                     shown.paste.push(output().includes("1234"), output().includes(T[lang].pasteLong.replace("{n}", "2")));
-                    fetch("/probe?" + encodeURIComponent(JSON.stringify(Object.assign(shown, {
-                      errors, output: output(),
-                      pool: document.querySelector("#pool").textContent }))));
+                    const pooled = document.querySelector("#pool").textContent, printed = output();
+                    editorChecks().catch((e) => errors.push(String(e))).then(() =>
+                      fetch("/probe?" + encodeURIComponent(JSON.stringify(Object.assign(shown, {
+                        errors, output: printed, pool: pooled })))));
                   }, 500);
                 }, 1500);
               }, 1000);
@@ -365,6 +542,21 @@ print(urllib.parse.unquote(m.group(1)) if m else "{}")' "$work/server.log")
     failed=1
   elif ! check 's["paste"] == [True, True, False, True, False, True]'; then
     echo "FAILED  $lang: a paste of several lines: $shown"
+    failed=1
+  elif ! check 's["editorFit"] == []'; then
+    echo "FAILED  $lang: the editor needs a scroll: $shown"
+    failed=1
+  elif ! check 's["editor"][:2] == ["mine.fs", 4] and "nosuchedited" in s["editor"][2] and s["editor"][3:] == [True, True, False, 0, "mine.fs •", True, False, "mine.fs", None, True, True]'; then
+    echo "FAILED  $lang: the editor: a file sent, its line that fails, a line alone, a Stop: $shown"
+    failed=1
+  elif ! check 'len(s["examples"]) == 4 and all(e[1] == 0 for e in s["examples"])'; then
+    echo "FAILED  $lang: an example of the editor's menu stopped: $shown"
+    failed=1
+  elif ! check 's["stop"] == [1, False, False, 0, True, False, True, True, 0, True, True, True, True, True, True, True]'; then
+    echo "FAILED  $lang: the editor's Stop, a program running: $shown"
+    failed=1
+  elif ! check 's["board"] == [True, 1, True, "9 nosuch", None, True, False, "", True, True, "32 ."]'; then
+    echo "FAILED  $lang: the editor and the console on a board: $shown"
     failed=1
   elif ! check 's["banner"][0] == "" and s["banner"][1] not in ("", True) and s["banner"][2] == ""'; then
     echo "FAILED  $lang: the timeline stopped without saying so: $shown"

@@ -198,7 +198,8 @@ function pending(queue, pool) {
   while (queue.length > 0) {
     const item = queue.shift(), line = item.tour ? resolve(item.line, pool) : item.line;
     if (line !== null)
-      return { line, tour: item.tour, quiet: item.quiet === true, paste: item.paste === true };
+      return { line, tour: item.tour, quiet: item.quiet === true, paste: item.paste || false,
+               ...(item.at ? { at: item.at } : {}) };
   }
   return null;
 }
@@ -252,9 +253,20 @@ function boardFrame(text) {
 // Forth, each asking the slots after it: the console answers once the line has run, so that
 // says the line ended, however much the slots printed, and gives the next line's {name}.
 // A line that failed drops the tour's rest.
+// The line or what it asks may be lost, the board reset or a byte dropped. tick, at each of
+// ask's, asks again after LATE ticks, then twice as long each time.
+const LATE = 100;
 function boardTour(to) {
   const queue = [];
   let sent = null, said = "", failed = false, pool = [];
+  // asked: How many times the slots were for the line under way; stale: how many of those
+  // answers are still to come once it has ended; sure: whether an answer ends it, whatever
+  // was said, being that of a request made long after it, "late", or after a Ctrl-C, "cut".
+  let asked = 0, stale = 0, sure = null, ticks = 0, late = LATE;
+  function ask() {
+    asked += 1;
+    to.askSlots();
+  }
   function next() {
     const item = pending(queue, pool);
     sent = item;
@@ -264,28 +276,44 @@ function boardTour(to) {
       return;
     }
     said = "";
+    asked = ticks = 0;
+    late = LATE;
+    sure = null;
     to.send(item.line);
-    to.askSlots();
+    ask();
   }
   return {
     busy: () => sent !== null,
-    add: (line, tour, quiet, paste) => {
-      queue.push({ line, tour, quiet, paste: paste === true });
+    tick: () => {
+      ticks += 1;
+      if (sent === null || ticks < late)
+        return;
+      late *= 2;
+      ticks = 0;
+      sure = sure || "late";
+      ask();
+    },
+    add: (line, tour, quiet, paste, at) => {
+      queue.push({ line, tour, quiet, paste: paste || false, at });
       if (sent === null)
         next();
     },
     // Ctrl-C: a paste left out at once, as a line with no word to stop answers without a
-    // word of it. The slots asked again: an ask lost would hold the line for good.
+    // word of it. The slots asked again, for a typed line too: an ask lost would hold it
+    // until tick. stopped told whether lines not of the editor were left out.
     interrupt: () => {
-      const had = queue.some((item) => item.paste);
+      const had = queue.filter((item) => item.paste);
       abandon(queue, "paste");
-      const running = sent !== null && sent.paste;
-      if (running) {
-        sent.paste = false;
-        to.askSlots();
+      if (sent !== null && sent.paste)
+        had.push(sent);
+      if (sent !== null && !sent.tour) {
+        sure = "cut";
+        ask();
       }
-      if (had || running)
-        to.stopped();
+      if (had.length > 0)
+        to.stopped(undefined, undefined, had.some((item) => !item.at));
+      if (sent !== null)
+        sent.paste = false;
     },
     text: (text) => {
       if (sent === null || !sent.quiet)
@@ -295,9 +323,20 @@ function boardTour(to) {
     },
     slots: (slots) => {
       pool = slots;
-      // Slots from before the line come with nothing of its end yet.
-      if (sent === null || !said.includes("\n"))
+      const over = answered(said) || said.split("\n").some((l) => FAILED.test(l));
+      // The answer of a request for the line before: it comes ahead of this one's echo.
+      if (stale > 0 && (sent === null || !over)) {
+        stale -= 1;
         return;
+      }
+      // Slots from before the line come with nothing of its end yet, but perhaps with what a
+      // slot printed.
+      if (sent === null || sure === null && !over)
+        return;
+      // Asked long before with nothing said, the others are lost.
+      stale = said === "" && sure === "late" ? 0 : asked - 1;
+      // The board's echo apart, as the page's Forth says it.
+      const answer = said.startsWith(sent.line) ? said.slice(sent.line.length) : said;
       if (sent.tour && !answered(said)) {
         failed = true;
         abandon(queue, "tour");
@@ -305,9 +344,11 @@ function boardTour(to) {
           to.print(said);
       }
       else if (sent.paste && !answered(said)) {
-        abandon(queue, "paste");
-        to.stopped();
+        abandon(queue, "paste", sent.paste);
+        to.stopped(sent.at, answer);
       }
+      else if (sent.at)
+        to.ended(sent.at);
       to.line(said);
       next();
     },
@@ -606,6 +647,16 @@ function answered(text) {
   return /(^|\s)(ok|compiled)\n/.test(text);
 }
 
+// FAILED: The end of the line a console says an error by (ForthInterpret, src/forth.c).
+const FAILED = / (\?|aborted|thrown -?\d+|(return )?stack (empty|full)|division by zero|(dictionary|period|processor) full|compile only|name (expected|too long)|unbalanced control|bad (argument|address)|stalled|inside a definition|over budget|interrupted|not stored)$/;
+
+// failedLine: The line of said, what a line that failed printed, that says the error: on a
+// board, what the slots printed meanwhile may follow it.
+function failedLine(said) {
+  const lines = said.trim().split("\n").map((l) => l.trim());
+  return lines.filter((l) => FAILED.test(" " + l)).pop() || lines[lines.length - 1];
+}
+
 // pasteLines: A pasted text as the lines the console takes: no empty one, and spaces for the
 // control bytes, a tab as much as a Ctrl-C the board would obey. tooLong: the number in the
 // text of the first line past limit bytes, or 0.
@@ -620,9 +671,23 @@ function pasteLines(text, limit) {
   return { lines: kept, tooLong: long + 1 };
 }
 
-// abandon: The lines of one kind left in queue, "tour" or "paste", left out: each fails alone.
-function abandon(queue, kind) {
-  const kept = queue.filter((item) => !item[kind]);
+// numbered: The lines of text as pasteLines gives them, each with its number, the first of
+// text being first. tooLong: the number of the first past limit bytes, or 0.
+function numbered(text, first, limit) {
+  const lines = [];
+  for (const [k, l] of text.split(/\r\n|\r|\n/).entries()) {
+    const one = pasteLines(l, limit);
+    if (one.tooLong !== 0)
+      return { lines: [], tooLong: first + k };
+    lines.push(...one.lines.map((line) => ({ line, at: first + k })));
+  }
+  return { lines, tooLong: 0 };
+}
+
+// abandon: The lines of one kind left in queue, "tour" or "paste", left out: each fails
+// alone. With run, those of that paste only, item.paste saying which.
+function abandon(queue, kind, run) {
+  const kept = queue.filter((item) => run === undefined ? !item[kind] : item[kind] !== run);
   queue.length = 0;
   queue.push(...kept);
 }

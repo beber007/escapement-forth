@@ -54,3 +54,17 @@ this board. On a Mac, `sudo pkill bluetoothd` makes it forget them.
 A paste of several lines goes one line at a time, each once the one before is answered. The
 first line that fails stops the rest. On the board, Ctrl-C stops it too. If a line is over 127
 bytes, nothing is sent.
+
+The **Editor** tab takes the place of the tour. Write a file, open one, by its button or by
+dropping it, or pick one of the examples. Send it whole, or send the line of the caret or the
+lines the selection touches (Ctrl-Enter). The lines go as a paste's do. The first that fails is highlighted,
+with what the Forth answered. **Stop** stops the sending, frees every slot and turns the
+pins off, then says so. In the browser, it waits for a line that still runs, which is cut
+after 10 s. A file must be in UTF-8 and hold 256 KB at most.
+If its line endings are mixed, saving gives them all the most common one.
+A lone CR becomes LF.
+The text is kept in the browser between two visits. It is sent to no server.
+
+This Forth cannot forget a word. Before "Send all", the page therefore restarts its own
+Forth, unless you clear the box. It does not restart a board: a word already in a slot goes
+on with its old definition until you bind the new one.
