@@ -856,7 +856,15 @@ check("a line that goes on a definition, answered", V.answered(" compiled\n"), "
   alone.text("1500 ms interrupted\n"); alone.slots([]);
   alone.add("1", false, false, one);
   alone.interrupt();
-  check("  a console's paste told apart from the editor's lines", aloneTold[1] === true, aloneTold);
+  check("  a console's paste told apart from the editor's lines", aloneTold[1] === "paste", aloneTold);
+  alone.text("1 interrupted\n"); alone.slots([]); alone.slots([]);
+  alone.add("1000 ms", false, false, false);
+  alone.add("spin", false, false, false);
+  alone.interrupt(true);
+  alone.text("1000 ms interrupted\n"); alone.slots([]);
+  check("  Stop leaves out a line typed and not sent yet", !alone.busy() && aloneTold[2] === "typed", aloneTold);
+  check("  an ok the line prints does not hide its error", !V.answered("ok\n nosuch ?\n") && V.answered("1 ok\ntick\n") &&
+        V.answered("nosuch ?\n ok\n") && !V.answered(" ok"), "");
   check("  the answer of a line that failed, not what a slot printed after",
         V.failedLine("9 nosuch  nosuch ?\ntick\n") === "9 nosuch  nosuch ?" && V.failedLine("1\n x thrown -7\n5\n") === "x thrown -7" &&
         V.failedLine("a\nb\n") === "b", "");
