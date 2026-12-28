@@ -41,8 +41,8 @@
   is dropped. `fault` at the console crashes core 1. Its HardFault loop runs above the
   interrupt, so core 0 is no longer watched either. Only a reset of the board brings it
   back.
-- **Saving takes about 45 ms** on core 1, while core 0 keeps running. The sectors it needs
-  are erased, then written. A variable that a slot writes during the save is stored with
+- **Saving takes a while** on core 1: 0.3 to 0.7 s for 60 KB on a Pico 2 (2026-11-10).
+  Core 0 keeps running. The sectors it needs are erased, then written. A variable that a slot writes during the save is stored with
   one of its values. The flash cannot be read while it is written, so `@` on flash gives
   `bad address` then. A read that a slot started just before can still hit the flash
   during the write. Each save wears the flash, which is rated for about 100,000 erases.
