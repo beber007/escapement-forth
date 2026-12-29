@@ -109,8 +109,10 @@ from a slot, after a delay, cut at the budget, and again after a word of an even
 on 2026-12-29, the image in RAM and the console on USB, 336 signals from a slot made 336
 runs, `after` ran its word from the console and from a slot, and a word that loops was cut
 at 503 µs. A word faulted on an event: core 0 was restarted, and then a signal and an
-`after` from the console each ran their word. The events were not tried there with the
-console on Bluetooth.
+`after` from the console each ran their word. With the console on Bluetooth, the same day,
+859 signals from a slot made 859 runs, at most 23 µs after the signal, and 430 falls of a
+pin made 430 runs, at most 1.01 ms after the edge, as on USB. The link stayed up while core
+0 was restarted. `on-rise` was not tried over Bluetooth.
 
 `on-rise` and `on-fall` ran on a Pico and on a Pico 2 on 2026-12-27, the image in RAM, on
 the edges of a pin the board drove itself: 200 edges, 200 runs, each at most 1.03 ms after
