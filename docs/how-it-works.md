@@ -105,12 +105,17 @@ sensor, `take` took 308 µs at most on bytes made up.
 
 The events ran on a Pico on 2026-12-24, the image in RAM: signaled from the console and
 from a slot, after a delay, cut at the budget, and again after a word of an event had core
-0 restarted. On a Pico 2, events asked for by a pin and with `after` have run. On a Pico W,
-none yet.
+0 restarted. On a Pico 2, events asked for by a pin and with `after` have run. On a Pico W
+on 2026-12-29, the image in RAM and the console on USB, 336 signals from a slot made 336
+runs, `after` ran its word from the console and from a slot, and a word that loops was cut
+at 503 µs. A word faulted on an event: core 0 was restarted, and then a signal and an
+`after` from the console each ran their word. The events were not tried there with the
+console on Bluetooth.
 
 `on-rise` and `on-fall` ran on a Pico and on a Pico 2 on 2026-12-27, the image in RAM, on
 the edges of a pin the board drove itself: 200 edges, 200 runs, each at most 1.03 ms after
-its edge, and an edge seen after a restart of core 0.
+its edge, and an edge seen after a restart of core 0. On a Pico W on 2026-12-29, 243
+falls and 244 rises made as many runs, each at most 1.01 ms after its edge.
 
 One part of
 [issue #65](https://github.com/beber007/escapement-forth/issues/65) is missing: a word run
