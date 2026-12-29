@@ -7,13 +7,18 @@ the commits the others.
 | | Pico | Pico 2 | Pico W | Web page |
 |---|---|---|---|---|
 | The Forth, the periodic slots, trial and `promote` | yes | yes | yes | yes |
-| Events: `event`, `signal`, `after` | yes | yes | built in, not tried | yes |
-| `on-rise`, `on-fall` | yes | yes | built in, not tried | on what `high`, `low` and `toggle` do |
+| Events: `event`, `signal`, `after` | yes | yes | yes | yes |
+| `on-rise`, `on-fall` | yes | yes | yes | on what `high`, `low` and `toggle` do |
 | `save`, `unsave`, `boot` | yes | yes | yes | no flash |
 | The console | USB, UART0 | USB, UART0 | USB, Bluetooth, UART0 | the page's own |
 | The I2C examples | yes | yes | not tried | yes, simulated |
 | `sht4x-after.fs` | on bytes made up, no sensor | yes | not tried | yes, simulated |
 | `pwm.fs`, `spi.fs` | no | yes | no | no |
+
+No image here drives the radio of a Pico 2 W. On 2026-12-29, a Pico 2 W that already ran
+this Forth, its build not noted, took `hub.fs` with `oled.fs`, then `sht4x-after.fs`, over
+USB. An SHT41, an ADXL345 and the OLED were on its I2C1. No exchange failed, in 60 s of the
+first two files, then in 21 reads of the third. Nobody looked at the display.
 
 The Pico W's image is the Pico's, plus its radio. See [How it
 works](how-it-works.md#on-an-event), [The web page](web-page.md) and [the
