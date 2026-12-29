@@ -18,7 +18,8 @@ the commits the others.
 No image here drives the radio of a Pico 2 W. On 2026-12-29, a Pico 2 W that already ran
 this Forth, its build not noted, took `hub.fs` with `oled.fs`, then `sht4x-after.fs`, over
 USB. An SHT41, an ADXL345 and the OLED were on its I2C1. No exchange failed, in 60 s of the
-first two files, then in 21 reads of the third. Nobody looked at the display.
+first two files, then in 21 reads of the third. With the first two, the display showed the
+measures.
 
 The Pico W's image is the Pico's, plus its radio. See [How it
 works](how-it-works.md#on-an-event), [The web page](web-page.md) and [the
